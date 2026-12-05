@@ -3,6 +3,28 @@ trigger:
     include:
       - main
       - feature/*
+      - codex/*
+
+pr:
+  autoCancel: true
+  branches:
+    include:
+      - main
+
+resources:
+  containers:
+    - container: postgres_test
+      image: postgres:17
+      ports:
+        - 5432
+      env:
+        POSTGRES_DB: helpdesk_test
+        POSTGRES_USER: helpdesk_test
+        POSTGRES_HOST_AUTH_METHOD: trust
+      options: --health-cmd "pg_isready -U helpdesk_test -d helpdesk_test" --health-interval 5s --health-timeout 3s --health-retries 10
+
+services:
+  postgres: postgres_test
 
 pool:
   vmImage: ubuntu-latest
@@ -11,18 +33,32 @@ steps:
   - task: UsePythonVersion@0
     inputs:
       versionSpec: "3.12"
-  - script: |
-      python -m pip install -r requirements.txt
+
+  - script: python -m pip install -r requirements.txt
     displayName: Instalar dependencias
-  - script: |
-      python -m pytest -v --cov=app --cov=helpdesk --cov-report=xml --cov-report=term-missing --junitxml=pytest-results.xml
-    displayName: Ejecutar pruebas
+
+  - script: python -m pytest -v --cov=helpdesk --cov-report=xml --cov-report=term-missing --cov-fail-under=85 --junitxml=pytest-results.xml
+    displayName: Ejecutar pruebas y comprobar cobertura mínima
+    env:
+      TEST_POSTGRES_URL: "postgresql://helpdesk_test@127.0.0.1:$(agent.services.postgres.ports.5432)/helpdesk_test?sslmode=disable"
+
   - task: PublishTestResults@2
     condition: succeededOrFailed()
     inputs:
       testResultsFormat: JUnit
       testResultsFiles: pytest-results.xml
+      failTaskOnFailedTests: true
+      failTaskOnMissingResultsFile: true
+
+  - task: UseDotNet@2
+    condition: succeededOrFailed()
+    inputs:
+      packageType: sdk
+      version: "8.x"
+
   - task: PublishCodeCoverageResults@2
     condition: succeededOrFailed()
     inputs:
       summaryFileLocation: "$(System.DefaultWorkingDirectory)/coverage.xml"
+      pathToSources: "$(System.DefaultWorkingDirectory)"
+      failIfCoverageEmpty: true

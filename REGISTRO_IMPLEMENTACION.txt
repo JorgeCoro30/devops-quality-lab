@@ -143,3 +143,42 @@ segura con la DATABASE_URL de destino en el entorno:
   .\.venv\Scripts\python.exe -m helpdesk.seed --users-only
 Validar /health y los tres roles sobre la URL HTTPS pública antes de demostrar.
 Esta sesión no publicó la rama ni aprovisionó servicios externos.
+
+Consolidación DevSecOps | rama codex/helpdesk-devsecops
+
+Credenciales de producción
+Se añadió helpdesk.credentials. La vista previa es de solo lectura, exige
+PostgreSQL/neondb y verifica usuario, nombre y rol. --apply confirma el destino,
+solicita las tres contraseñas sin eco, valida que sean distintas y nuevas,
+y escribe los hashes Argon2 en una sola transacción. Bloquea las filas antes
+de comparar con la vista previa e invalida solamente las sesiones afectadas.
+La vista previa real en Neon confirmó admin/Jorge Coro (ID 1),
+tecnico/Diego Ruiz (ID 2) y solicitante/María López (ID 3).
+No se han modificado cuentas ni datos en producción.
+Comando: python -m helpdesk.credentials [--apply], con DATABASE_URL inyectada
+solo en el entorno del proceso. El modo --apply requiere autorización y que
+el operador introduzca las contraseñas en una terminal real.
+Validación nueva: pytest -q test_helpdesk_credentials.py, 4 aprobadas y 86 %
+de cobertura del módulo de credenciales. Prueba alcance, integridad de tickets
+e historial, cancelación por cambios concurrentes y confirmación de contraseña.
+
+SonarQube
+Servidor local 26.9.0 en estado UP. Se configuró el proyecto separado
+Mesa-Ayuda-TIC, con fuentes en helpdesk y archivos pytest como pruebas.
+El escáner CLI 8.1 llegó al servidor tras fijar únicamente para el proceso
+JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=C:\Windows\Temp.
+El intento quedó en HTTP 401 por falta de token. No hay análisis, incidencias
+evaluadas ni Quality Gate para esta ejecución. Se prepararon fuera del
+repositorio dos XML para importar: cobertura previa de fuentes sin cambios de
+línea (se excluyeron la calculadora y seed.py) y cobertura nueva de credenciales.
+El escáner se invoca con SONAR_HOST_URL, SONAR_TOKEN y la ruta de ambos XML,
+sin guardar el token en Git. Queda pendiente autorizarlo y revisar el resultado.
+
+Azure DevOps
+Se amplió azure-pipelines.yml con PR hacia main, PostgreSQL de prueba desechable
+en puerto dinámico, instalación de dependencias, publicación JUnit y cobertura,
+y umbral de cobertura del producto de 85 %. El job falla si hay pruebas
+fallidas, baja cobertura o faltan reportes. Se validaron localmente el YAML,
+el puerto del servicio y las condiciones. Falta asociar el pipeline en Azure
+DevOps, ejecutar en un agente y exigir su check en GitHub para bloquear merges.
+Render y Neon de producción no se reconfiguraron ni se redesplegaron.

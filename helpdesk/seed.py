@@ -8,15 +8,9 @@ from sqlalchemy.orm import Session
 
 from .database import initialize_schema
 from .main import app
-from .models import Category, LoginSession, Priority, Role, Status, Ticket, TicketEvent, User
+from .models import Category, LoginSession, Priority, Status, Ticket, TicketEvent, User
+from .models import DEMO_ACCOUNTS as ACCOUNTS
 from .security import PASSWORDS
-
-ACCOUNTS = {
-    "admin": ("Jorge Coro", Role.ADMIN),
-    "tecnico": ("Diego Ruiz", Role.TECH),
-    "solicitante": ("María López", Role.REQUESTER),
-}
-
 
 def prompt_password(username):
     if not sys.stdin.isatty():

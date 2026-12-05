@@ -92,3 +92,10 @@ class TicketEvent(Base):
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
 
     author: Mapped[User] = relationship()
+
+
+DEMO_ACCOUNTS = {
+    "admin": ("Jorge Coro", Role.ADMIN),
+    "tecnico": ("Diego Ruiz", Role.TECH),
+    "solicitante": ("María López", Role.REQUESTER),
+}
