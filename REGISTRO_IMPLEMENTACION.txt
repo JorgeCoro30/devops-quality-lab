@@ -182,3 +182,18 @@ fallidas, baja cobertura o faltan reportes. Se validaron localmente el YAML,
 el puerto del servicio y las condiciones. Falta asociar el pipeline en Azure
 DevOps, ejecutar en un agente y exigir su check en GitHub para bloquear merges.
 Render y Neon de producción no se reconfiguraron ni se redesplegaron.
+
+Seguimiento SonarQube y Azure
+El usuario indicó que ya introdujo el token. Se repitió solo SonarScanner.
+El servidor devolvió HTTP 401 en /api/v2/analysis/version. El canal de entrada
+previsto no entregó el archivo DPAPI a la sesión del agente; el escáner salió
+sin token. Este fallo no confirma un problema de permisos ni de alcance del
+token. No se obtuvo análisis ni Quality Gate y no se generó otro token.
+La recuperación por portapapeles quedó rechazada por la revisión automática.
+Se conserva el ajuste de Java y los XML para repetir el análisis autenticado.
+
+GitHub, en main, informó únicamente el check de GitHub Actions. No se encontró
+una organización/proyecto de Azure configurados ni una sesión de Azure CLI,
+y el control del navegador no se inició. Azure no devolvió un ID de ejecución.
+Las cuentas, sesiones y datos de Neon no se modificaron. La rotación no forma
+parte de esta ejecución por indicación expresa del usuario.
