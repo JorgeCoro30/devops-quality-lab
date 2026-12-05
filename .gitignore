@@ -7,3 +7,8 @@ venv/
 
 .coverage
 coverage.xml
+
+.pytest_cache/
+*.sqlite3
+*.sqlite3-*
+pytest-results.xml

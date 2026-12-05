@@ -1,0 +1,145 @@
+Mesa de Ayuda TIC | Registro de implementación | 2026-12-04
+
+Estado inicial
+main sincronizada con origin/main según Git local. Existían app.py, test_app.py,
+el workflow de pytest y la configuración de SonarQube. La calculadora y sus
+pruebas se conservan. GitHub confirmó los PR #1 y #2 integrados y la ejecución
+más reciente de CI en main con resultado success.
+
+Producto
+FastAPI, SQLAlchemy, SQLite y plantillas Jinja con HTML, CSS y Bootstrap.
+helpdesk/main.py contiene rutas, validaciones y permisos. models.py define
+usuarios, sesiones, solicitudes e historial. security.py usa Argon2 y sesiones
+revocables con vencimiento, cookies HttpOnly/SameSite y protección CSRF.
+Las solicitudes incluyen categoría, prioridad, responsable y dashboard filtrable.
+El solicitante ve sus tickets. El técnico ve los suyos y los asignados, y puede
+iniciar y resolver estos últimos. Administración gestiona asignaciones y cierre.
+El flujo es abierto → asignado → en proceso → resuelto → cerrado. Cada cambio
+registra autor, fecha y detalle. La actualización del ticket y su historial se
+guardan juntas. SQLite detecta escrituras obsoletas mediante versión de fila.
+
+Ejecución local en PowerShell desde la raíz
+  python -m venv .venv
+  .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+  .\.venv\Scripts\python.exe -m helpdesk.seed
+  .\.venv\Scripts\python.exe -m uvicorn helpdesk.main:app --host 127.0.0.1 --port 8000
+Abrir http://127.0.0.1:8000. El procedimiento vigente de credenciales,
+SQLite y producción se describe en la actualización del 2026-12-05.
+La hoja de estilos de Bootstrap se carga desde jsDelivr.
+
+Pruebas y evidencias
+  .\.venv\Scripts\python.exe -m pytest -p no:cacheprovider -v --cov=app --cov=helpdesk --cov-report=xml --cov-report=term-missing --junitxml=pytest-results.xml
+Resultado real: 10 pruebas aprobadas, 96 % de cobertura global (351 sentencias,
+14 sin ejecutar); se generaron coverage.xml y pytest-results.xml, ignorados por
+Git. Dos avisos de deprecación de dependencias. Edge con Playwright verificó el
+arranque de Uvicorn, el sembrado, el login, el dashboard, la asignación, la
+transición a en proceso, el historial y el ancho móvil sin desbordamiento.
+Capturas reales: evidencias/09-dashboard.png, evidencias/10-cobertura-pytest.png
+y evidencias/16-historial-atencion.png. Actividades 9, 10 y 16 verificadas localmente.
+
+GitHub Actions y Pull Request
+Se creó feature/helpdesk-system con git switch -c. El workflow conservó sus
+disparadores y ahora prueba ambos productos, sube coverage.xml y limita el
+token a lectura. El YAML se validó localmente. Pendiente de ejecutar en GitHub
+para esta rama. Preparación del PR: base main, origen feature/helpdesk-system,
+título «Implementar Mesa de Ayuda TIC» y descripción con alcance, 10 pruebas
+aprobadas y 96 % de cobertura. Publicación y apertura del PR requieren
+autorización. La consulta de required_status_checks devolvió HTTP 403 con
+la indicación de habilitar GitHub Pro o hacer público el repositorio.
+Actividades 11 y 13 pendientes para esta rama.
+
+SonarQube
+/api/system/status respondió UP. Se añadió coverage.xml, la clasificación
+de pruebas y exclusiones de archivos auxiliares. No se ejecutó análisis de
+la rama: sonar-scanner no estaba en PATH y SONAR_TOKEN no estaba configurado.
+Para repetir desde la raíz, generar coverage.xml y ejecutar sonar-scanner
+con un token autorizado en el entorno, sobre el proyecto de laboratorio local.
+El runner hospedado de GitHub no alcanza localhost. Una automatización
+necesitaría un runner local autorizado o un servidor alcanzable desde el runner.
+Actividad 12 pendiente de un análisis del nuevo código y su Quality Gate.
+
+Azure DevOps y n8n
+azure-pipelines.yml instala dependencias, prueba y publica JUnit y cobertura.
+YAML validado localmente. Pendiente asociarlo al repositorio en Azure Pipelines
+y ejecutar. Para exigir CI en PR de Azure Repos, configurar Build Validation
+en las políticas de la rama principal. Actividad 14 pendiente de ejecución.
+
+n8n-workflow.json recibe eventos de alta, asignación y cambio de estado.
+Importar en n8n, asociar una credencial Header Auth con nombre X-Helpdesk-Token,
+activar el workflow y configurar HELPDESK_N8N_WEBHOOK y HELPDESK_N8N_TOKEN en
+el proceso de la app. El último nodo genera un mensaje listo para conectar a un
+canal de aviso. Solo se envían ID, evento, estado y versión tras el commit.
+La entrega es de mejor esfuerzo, con tiempo de espera de tres segundos y registro
+del fallo. Se probó el envío con pytest y el código de notificación con Node.js.
+Pendiente ejecutar el workflow en una instancia n8n y configurar destino.
+Actividad 15 preparada, pendiente de verificación en n8n.
+
+Actualización del 2026-12-05 | Preparación Render y Neon
+
+Cuentas y autenticación
+Se actualizaron los nombres en la SQLite existente: Jorge Coro (admin), Diego
+Ruiz (tecnico) y María López (solicitante). La comprobación de solo lectura
+confirmó los mismos IDs 1, 2 y 3, dos tickets y tres eventos antes y después.
+El sembrado pide contraseñas de 12 a 128 caracteres en la terminal sin eco,
+solo para cuentas nuevas o para las que se indique el restablecimiento.
+Conserva los hashes de las demás cuentas e invalida las sesiones de la cuenta
+restablecida. Las contraseñas existentes de la base local se conservaron.
+Se probó de extremo a extremo el restablecimiento de solicitante usando una
+base de prueba. Para elegir una contraseña temporal en la base local:
+  .\.venv\Scripts\python.exe -m helpdesk.seed --reset-password solicitante
+Sin banderas, el comando actualiza los nombres y aprovisiona cuentas faltantes.
+Puede repetirse --reset-password para otras cuentas. Usar --users-only para
+aprovisionar únicamente cuentas sin cargar tickets de muestra.
+
+Registro público y producción
+El formulario público crea siempre un solicitante y reserva los tres usuarios
+de demostración. La autorización sigue verificándose en el servidor. Se añadió
+HMAC para sesión y CSRF, cookies Secure y HSTS en producción, y respuestas
+genéricas para errores de base de datos. Al actualizar desde la versión anterior
+es necesario iniciar sesión de nuevo. En local, una HELPDESK_SECRET_KEY estable
+permite conservar las sesiones entre reinicios; si no se configura se genera
+una clave temporal por proceso.
+helpdesk/database.py conserva SQLite local por defecto. DATABASE_URL prevalece
+sobre HELPDESK_DB_URL. En producción se requieren PostgreSQL y
+HELPDESK_SECRET_KEY (al menos 32 caracteres aleatorios). Se usa Psycopg 3, TLS,
+un pool acotado con pre-ping y sentencias preparadas automáticas desactivadas
+para el pooler de Neon. Se admite la URL con sslmode y channel_binding de Neon.
+El esquema se inicializa sin borrar ni modificar tablas existentes. En
+PostgreSQL el arranque usa un bloqueo transaccional para serializar la creación.
+La SQLite local permanece separada de un eventual proyecto Neon.
+El endpoint /health comprueba la base y devuelve 503 si no está disponible.
+
+Validación reproducida
+  .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+  .\.venv\Scripts\python.exe -m helpdesk.seed --users-only
+  .\.venv\Scripts\python.exe -m pytest -p no:cacheprovider -v --cov=app --cov=helpdesk --cov-report=xml --cov-report=term-missing --junitxml=pytest-results.xml
+La última ejecución usó TEST_POSTGRES_URL sobre un PostgreSQL 18.6 temporal
+en loopback, además de SQLite. Resultado: 16 pruebas aprobadas y 91 % de
+cobertura (481 sentencias, 42 sin ejecutar). Dos avisos de deprecación de
+dependencias. Se comprobó persistencia de cuenta, sesión, ticket e historial
+entre dos arranques, permisos de cada rol, asignación, cambios de estado y salud.
+El binario de PostgreSQL local no tiene soporte TLS. La exigencia de TLS y la
+configuración del pooler se validaron en pruebas; falta probar la conexión
+cifrada real a Neon porque no hay DATABASE_URL de Neon configurada.
+Edge verificó /health, CSS, registro, login y creación de ticket a 390 px.
+Evidencia real adicional: evidencias/16-solicitante-movil.png. Se conservaron
+las capturas anteriores.
+El workflow de GitHub Actions conserva cobertura y añade PostgreSQL desechable.
+El workflow y render.yaml pasaron validación contra sus esquemas publicados.
+El comando de CI se ejecutó localmente; el workflow de esta versión queda
+pendiente en GitHub. SonarQube local no respondió en esta sesión y no se
+ejecutó otro análisis. Se conservaron Azure Pipelines, n8n y la calculadora.
+
+Publicación pendiente
+Con autorización, publicar feature/helpdesk-system en JorgeCoro30/devops-quality-lab
+y verificar CI. Crear el proyecto Neon gratuito y asociar render.yaml a la rama
+validada mediante un Web Service gratuito de Render. Configurar DATABASE_URL de
+Neon como secreto. El Blueprint establece HELPDESK_ENV=production, genera la
+HELPDESK_SECRET_KEY y usa Python 3.12.16, sin disco ni despliegue automático.
+Render proporciona PORT y HTTPS. Comando de inicio del Blueprint:
+  python -m uvicorn helpdesk.main:app --host 0.0.0.0 --port "$PORT" --no-proxy-headers
+Tras autorizar el acceso a Neon, aprovisionar las cuentas desde una terminal
+segura con la DATABASE_URL de destino en el entorno:
+  .\.venv\Scripts\python.exe -m helpdesk.seed --users-only
+Validar /health y los tres roles sobre la URL HTTPS pública antes de demostrar.
+Esta sesión no publicó la rama ni aprovisionó servicios externos.

@@ -6,10 +6,27 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Ejecutar Pruebas Unitarias (pytest)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: helpdesk_test
+          POSTGRES_USER: helpdesk_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U helpdesk_test -d helpdesk_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
 
     steps:
       - name: Descargar repositorio
@@ -27,8 +44,10 @@ jobs:
           pip install -r requirements.txt
 
       - name: Ejecutar pytest con cobertura
+        env:
+          TEST_POSTGRES_URL: "postgresql://helpdesk_test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/helpdesk_test?sslmode=disable"
         run: |
-          python -m pytest -v --cov=app --cov-report=xml --cov-report=term-missing
+          python -m pytest -v --cov=app --cov=helpdesk --cov-report=xml --cov-report=term-missing
 
       - name: Subir reporte de cobertura como artefacto
         uses: actions/upload-artifact@v4

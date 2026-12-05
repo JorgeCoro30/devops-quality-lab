@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Solicitud #{{ ticket.id }} · Mesa de Ayuda TIC{% endblock %}
+{% block content %}
+<a class="back-link" href="/">← Solicitudes</a>
+<div class="page-heading">
+  <h1><small class="ticket-id">#{{ ticket.id }}</small> {{ ticket.title }}</h1>
+  <span class="status">{{ ticket.status|capitalize }}</span>
+</div>
+<div class="detail-grid">
+  <section class="panel">
+    <h2>Descripción</h2>
+    <p class="description">{{ ticket.description }}</p>
+    <dl class="metadata">
+      <div><dt>Categoría</dt><dd>{{ ticket.category }}</dd></div>
+      <div><dt>Prioridad</dt><dd>{{ ticket.priority }}</dd></div>
+      <div><dt>Solicitante</dt><dd>{{ ticket.requester.name }}</dd></div>
+      <div><dt>Responsable</dt><dd>{{ ticket.technician.name if ticket.technician else "Sin asignar" }}</dd></div>
+    </dl>
+    {% if can_assign %}
+    <form method="post" action="/tickets/{{ ticket.id }}/assign" class="form-stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Técnico responsable
+        <select class="form-select" name="technician_id" required>
+          <option value="">Selecciona un técnico</option>
+          {% for technician in technicians %}<option value="{{ technician.id }}" {% if ticket.technician_id == technician.id %}selected{% endif %}>{{ technician.name }}</option>{% endfor %}
+        </select>
+      </label>
+      <button class="btn btn-primary">Guardar asignación</button>
+    </form>
+    {% endif %}
+    {% if states %}
+    <form method="post" action="/tickets/{{ ticket.id }}/status" class="form-stack mt-4">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Nuevo estado<select class="form-select" name="status">
+        {% for state in states %}<option value="{{ state }}">{{ state|capitalize }}</option>{% endfor %}
+      </select></label>
+      <label>Nota de atención (opcional)<textarea class="form-control" name="note" maxlength="1000" rows="3"></textarea></label>
+      <button class="btn btn-primary">Actualizar estado</button>
+    </form>
+    {% endif %}
+  </section>
+  <section class="panel">
+    <h2>Historial de atención</h2>
+    <ol class="timeline">
+      {% for item in ticket.history %}
+      <li><strong>{{ item.author.name }}</strong>
+        <time>{{ item.created_at.strftime("%d/%m/%Y %H:%M") }} UTC</time>
+        <p>{{ item.summary }}</p>
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+</div>
+{% endblock %}

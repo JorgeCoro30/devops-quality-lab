@@ -1,0 +1,35 @@
+body { margin: 0; background: #eef3f7; color: #192b3b; font-family: system-ui,sans-serif; }
+.container { width: min(calc(100% - 36px), 1120px); margin-inline: auto; }
+main { padding-block: 42px; }
+.site-header { color: white; background: #142b41; border-bottom: 4px solid #24a88d; }
+.header-content, .account, .page-heading { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.header-content, .page-heading { justify-content: space-between; }
+.header-content { min-height: 66px; padding-block: 8px; }
+.brand { color: white; font-weight: 750; text-decoration: none; }
+h1 { font-size: clamp(1.65rem, 4vw, 2.45rem); font-weight: 750; margin: 0 0 16px; }
+h2 { font-size: 1.25rem; margin: 0 0 16px; }
+.page-heading { margin-bottom: 24px; }
+.page-heading h1 { margin: 0; overflow-wrap: anywhere; }
+.panel, .metric { background: white; border: 1px solid #d3dfe8; border-radius: 12px; }
+.panel { padding: clamp(16px, 4vw, 28px); min-width: 0; }
+.compact { max-width: 560px; margin-inline: auto; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 12px; margin-bottom: 22px; }
+.metric { color: #29465d; text-decoration: none; padding: 14px; display: grid; }
+.metric strong { color: #142b41; font-size: 1.85rem; }
+.metric:hover, .metric.active { border-color: #087362; background: #eaf9f5; }
+.btn-primary { --bs-btn-bg: #08695b; --bs-btn-border-color: #08695b; --bs-btn-hover-bg: #075448; --bs-btn-hover-border-color: #075448; }
+.status { display: inline-block; color: #164478; background: #e8f0fc; padding: 4px 10px; border-radius: 16px; white-space: nowrap; }
+.ticket-id, time { color: #52677a; }
+.back-link { display: inline-block; margin-bottom: 18px; }
+.detail-grid { display: grid; grid-template-columns: 3fr 2fr; align-items: start; gap: 18px; }
+.description, .timeline p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.metadata { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.form-stack { display: grid; gap: 14px; }
+.form-stack :is(input,select,textarea):not([type=hidden]) { display: block; width: 100%; margin-top: 4px; }
+.form-stack button { justify-self: start; }
+.timeline { padding-left: 20px; }
+.timeline time { display: block; font-size: .85rem; }
+.timeline li::marker { color: #087362; }
+.table-responsive { overflow-x: auto; }
+table { width: 100%; text-align: left; }
+@media (max-width: 720px) { .detail-grid { grid-template-columns: 1fr; } }
