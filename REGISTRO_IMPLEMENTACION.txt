@@ -23,11 +23,8 @@ Ejecución local en PowerShell desde la raíz
   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
   .\.venv\Scripts\python.exe -m helpdesk.seed
   .\.venv\Scripts\python.exe -m uvicorn helpdesk.main:app --host 127.0.0.1 --port 8000
-Abrir http://127.0.0.1:8000. El sembrado genera contraseñas aleatorias y las
-muestra una sola vez para admin, tecnico y solicitante. Usar una base de demo
-nueva para generar otro conjunto de credenciales. HELPDESK_DB_URL permite
-elegir otra base SQLite. La configuración predeterminada usa helpdesk.sqlite3
-y HTTP en loopback. Con HTTPS, usar HELPDESK_SECURE_COOKIES=1.
+Abrir http://127.0.0.1:8000. El procedimiento vigente de credenciales,
+SQLite y producción se describe en la actualización del 2026-12-05.
 La hoja de estilos de Bootstrap se carga desde jsDelivr.
 
 Pruebas y evidencias
@@ -76,3 +73,73 @@ La entrega es de mejor esfuerzo, con tiempo de espera de tres segundos y registr
 del fallo. Se probó el envío con pytest y el código de notificación con Node.js.
 Pendiente ejecutar el workflow en una instancia n8n y configurar destino.
 Actividad 15 preparada, pendiente de verificación en n8n.
+
+Actualización del 2026-12-05 | Preparación Render y Neon
+
+Cuentas y autenticación
+Se actualizaron los nombres en la SQLite existente: Jorge Coro (admin), Diego
+Ruiz (tecnico) y María López (solicitante). La comprobación de solo lectura
+confirmó los mismos IDs 1, 2 y 3, dos tickets y tres eventos antes y después.
+El sembrado pide contraseñas de 12 a 128 caracteres en la terminal sin eco,
+solo para cuentas nuevas o para las que se indique el restablecimiento.
+Conserva los hashes de las demás cuentas e invalida las sesiones de la cuenta
+restablecida. Las contraseñas existentes de la base local se conservaron.
+Se probó de extremo a extremo el restablecimiento de solicitante usando una
+base de prueba. Para elegir una contraseña temporal en la base local:
+  .\.venv\Scripts\python.exe -m helpdesk.seed --reset-password solicitante
+Sin banderas, el comando actualiza los nombres y aprovisiona cuentas faltantes.
+Puede repetirse --reset-password para otras cuentas. Usar --users-only para
+aprovisionar únicamente cuentas sin cargar tickets de muestra.
+
+Registro público y producción
+El formulario público crea siempre un solicitante y reserva los tres usuarios
+de demostración. La autorización sigue verificándose en el servidor. Se añadió
+HMAC para sesión y CSRF, cookies Secure y HSTS en producción, y respuestas
+genéricas para errores de base de datos. Al actualizar desde la versión anterior
+es necesario iniciar sesión de nuevo. En local, una HELPDESK_SECRET_KEY estable
+permite conservar las sesiones entre reinicios; si no se configura se genera
+una clave temporal por proceso.
+helpdesk/database.py conserva SQLite local por defecto. DATABASE_URL prevalece
+sobre HELPDESK_DB_URL. En producción se requieren PostgreSQL y
+HELPDESK_SECRET_KEY (al menos 32 caracteres aleatorios). Se usa Psycopg 3, TLS,
+un pool acotado con pre-ping y sentencias preparadas automáticas desactivadas
+para el pooler de Neon. Se admite la URL con sslmode y channel_binding de Neon.
+El esquema se inicializa sin borrar ni modificar tablas existentes. En
+PostgreSQL el arranque usa un bloqueo transaccional para serializar la creación.
+La SQLite local permanece separada de un eventual proyecto Neon.
+El endpoint /health comprueba la base y devuelve 503 si no está disponible.
+
+Validación reproducida
+  .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+  .\.venv\Scripts\python.exe -m helpdesk.seed --users-only
+  .\.venv\Scripts\python.exe -m pytest -p no:cacheprovider -v --cov=app --cov=helpdesk --cov-report=xml --cov-report=term-missing --junitxml=pytest-results.xml
+La última ejecución usó TEST_POSTGRES_URL sobre un PostgreSQL 18.6 temporal
+en loopback, además de SQLite. Resultado: 16 pruebas aprobadas y 91 % de
+cobertura (481 sentencias, 42 sin ejecutar). Dos avisos de deprecación de
+dependencias. Se comprobó persistencia de cuenta, sesión, ticket e historial
+entre dos arranques, permisos de cada rol, asignación, cambios de estado y salud.
+El binario de PostgreSQL local no tiene soporte TLS. La exigencia de TLS y la
+configuración del pooler se validaron en pruebas; falta probar la conexión
+cifrada real a Neon porque no hay DATABASE_URL de Neon configurada.
+Edge verificó /health, CSS, registro, login y creación de ticket a 390 px.
+Evidencia real adicional: evidencias/16-solicitante-movil.png. Se conservaron
+las capturas anteriores.
+El workflow de GitHub Actions conserva cobertura y añade PostgreSQL desechable.
+El workflow y render.yaml pasaron validación contra sus esquemas publicados.
+El comando de CI se ejecutó localmente; el workflow de esta versión queda
+pendiente en GitHub. SonarQube local no respondió en esta sesión y no se
+ejecutó otro análisis. Se conservaron Azure Pipelines, n8n y la calculadora.
+
+Publicación pendiente
+Con autorización, publicar feature/helpdesk-system en JorgeCoro30/devops-quality-lab
+y verificar CI. Crear el proyecto Neon gratuito y asociar render.yaml a la rama
+validada mediante un Web Service gratuito de Render. Configurar DATABASE_URL de
+Neon como secreto. El Blueprint establece HELPDESK_ENV=production, genera la
+HELPDESK_SECRET_KEY y usa Python 3.12.16, sin disco ni despliegue automático.
+Render proporciona PORT y HTTPS. Comando de inicio del Blueprint:
+  python -m uvicorn helpdesk.main:app --host 0.0.0.0 --port "$PORT" --no-proxy-headers
+Tras autorizar el acceso a Neon, aprovisionar las cuentas desde una terminal
+segura con la DATABASE_URL de destino en el entorno:
+  .\.venv\Scripts\python.exe -m helpdesk.seed --users-only
+Validar /health y los tres roles sobre la URL HTTPS pública antes de demostrar.
+Esta sesión no publicó la rama ni aprovisionó servicios externos.

@@ -1,28 +1,34 @@
 from collections import Counter
 from contextlib import asynccontextmanager
+import logging
+import os
+import re
 from pathlib import Path
 from secrets import token_urlsafe
 from typing import Annotated
-import os
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import create_engine, event, or_, select
+from sqlalchemy import or_, select, text
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.orm.exc import StaleDataError
 
-from .models import Base, Category, LoginSession, Priority, Role, Status, Ticket, TicketEvent, User
+from .database import build_engine, initialize_schema
+from .models import Category, LoginSession, Priority, Role, Status, Ticket, TicketEvent, User
 from .notifications import notify_ticket, ticket_payload
 from .security import (
     DUMMY_HASH, LOGIN_COOKIE, PASSWORDS, SESSION_COOKIE, SESSION_SECONDS,
-    csrf_token, current_session, start_session, valid_csrf,
+    SessionTokens, password_matches,
 )
 
 ROOT = Path(__file__).resolve().parent
 TEMPLATES = Jinja2Templates(directory=ROOT / "templates")
+LOGGER = logging.getLogger(__name__)
+RESERVED_USERNAMES = frozenset({"admin", "tecnico", "solicitante"})
 TRANSITIONS = {
     Status.OPEN: (),
     Status.ASSIGNED: (Status.IN_PROGRESS,),
@@ -33,35 +39,64 @@ TRANSITIONS = {
 
 
 def create_app(database_url: str | None = None, secure_cookies: bool | None = None) -> FastAPI:
-    engine = create_engine(database_url or os.getenv("HELPDESK_DB_URL", "sqlite:///helpdesk.sqlite3"))
-    if engine.dialect.name == "sqlite":
-        @event.listens_for(engine, "connect")
-        def enable_foreign_keys(connection, _):
-            connection.execute("PRAGMA foreign_keys=ON")
+    production = os.getenv("HELPDESK_ENV") == "production" or os.getenv("RENDER") == "true"
+    secret = os.getenv("HELPDESK_SECRET_KEY")
+    if production and (not secret or len(secret.strip()) < 32):
+        raise RuntimeError("Configura HELPDESK_SECRET_KEY con al menos 32 caracteres aleatorios.")
+    engine = build_engine(database_url, production=production)
+    tokens = SessionTokens(secret or token_urlsafe(32))
+    secure = production or (secure_cookies if secure_cookies is not None
+                            else os.getenv("HELPDESK_SECURE_COOKIES") == "1")
 
     @asynccontextmanager
     async def lifespan(_):
-        Base.metadata.create_all(engine)
         try:
+            initialize_schema(engine)
             yield
         finally:
             engine.dispose()
 
-    app = FastAPI(title="Mesa de Ayuda TIC", lifespan=lifespan)
+    app = FastAPI(title="Mesa de Ayuda TIC", lifespan=lifespan, debug=False,
+                  openapi_url=None if production else "/openapi.json")
     app.state.engine = engine
     app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
-    secure = secure_cookies if secure_cookies is not None else os.getenv("HELPDESK_SECURE_COOKIES") == "1"
+
+    @app.middleware("http")
+    async def security_headers(request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "same-origin"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; style-src 'self' https://cdn.jsdelivr.net; "
+            "img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        )
+        if not request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-store"
+        if production:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        return response
+
+    @app.get("/health", include_in_schema=False)
+    def health():
+        try:
+            with engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+        except SQLAlchemyError:
+            return JSONResponse({"status": "unavailable"}, status_code=503)
+        return {"status": "ok"}
+
+    @app.exception_handler(SQLAlchemyError)
+    async def database_error(_, __):
+        LOGGER.error("Error de base de datos al procesar una solicitud.")
+        return JSONResponse({"detail": "Servicio temporalmente no disponible."}, status_code=503)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_form(_, __):
         return JSONResponse({"detail": "Revisa los campos de la solicitud."}, status_code=422)
 
     def render(request, page, status_code=200, **context):
-        response = TEMPLATES.TemplateResponse(request, page, context, status_code=status_code)
-        response.headers["Cache-Control"] = "no-store"
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
-        return response
+        return TEMPLATES.TemplateResponse(request, page, context, status_code=status_code)
 
     def database():
         with Session(engine, expire_on_commit=False) as db:
@@ -70,17 +105,17 @@ def create_app(database_url: str | None = None, secure_cookies: bool | None = No
     Db = Annotated[Session, Depends(database)]
 
     def signed_in(request: Request, db: Db):
-        session = current_session(db, request.cookies.get(SESSION_COOKIE))
+        session = tokens.current(db, request.cookies.get(SESSION_COOKIE))
         if session is None:
             raise HTTPException(303, headers={"Location": "/login"})
         return session
 
     def check_csrf(request, submitted, cookie=SESSION_COOKIE):
-        if not valid_csrf(request.cookies.get(cookie), submitted):
+        if not tokens.valid_csrf(request.cookies.get(cookie), submitted):
             raise HTTPException(403, "La solicitud no es válida. Recarga la página.")
 
     def session_context(request, login):
-        return {"user": login.user, "csrf": csrf_token(request.cookies[SESSION_COOKIE])}
+        return {"user": login.user, "csrf": tokens.csrf_token(request.cookies[SESSION_COOKIE])}
 
     def visible_tickets(user):
         query = select(Ticket).options(joinedload(Ticket.requester), joinedload(Ticket.technician))
@@ -88,7 +123,9 @@ def create_app(database_url: str | None = None, secure_cookies: bool | None = No
             return query.where(Ticket.requester_id == user.id)
         if user.role == Role.TECH:
             return query.where(or_(Ticket.technician_id == user.id, Ticket.requester_id == user.id))
-        return query
+        if user.role == Role.ADMIN:
+            return query
+        raise HTTPException(403, "Rol sin acceso.")
 
     def get_ticket(db, user, ticket_id):
         ticket = db.scalar(visible_tickets(user).where(Ticket.id == ticket_id))
@@ -113,26 +150,53 @@ def create_app(database_url: str | None = None, secure_cookies: bool | None = No
             return TRANSITIONS[ticket.status]
         return ()
 
-    def login_page(request, error=None, status_code=200):
+    def public_form(request, page="login.html", error=None, status_code=200):
         nonce = request.cookies.get(LOGIN_COOKIE) or token_urlsafe(32)
-        response = render(request, "login.html", status_code, error=error, csrf=csrf_token(nonce))
+        response = render(request, page, status_code, error=error, csrf=tokens.csrf_token(nonce))
         response.set_cookie(LOGIN_COOKIE, nonce, max_age=600, httponly=True, secure=secure, samesite="strict")
         return response
 
     @app.get("/login")
     def login_form(request: Request, db: Db):
-        if current_session(db, request.cookies.get(SESSION_COOKIE)):
+        if tokens.current(db, request.cookies.get(SESSION_COOKIE)):
             return RedirectResponse("/", 303)
-        return login_page(request)
+        return public_form(request)
+
+    @app.get("/register")
+    def register_form(request: Request, db: Db):
+        if tokens.current(db, request.cookies.get(SESSION_COOKIE)):
+            return RedirectResponse("/", 303)
+        return public_form(request, "register.html")
+
+    @app.post("/register")
+    def register(request: Request, db: Db, csrf: Annotated[str, Form()],
+                 username: Annotated[str, Form(max_length=64)],
+                 name: Annotated[str, Form(max_length=100)],
+                 password: Annotated[str, Form(min_length=12, max_length=128)]):
+        check_csrf(request, csrf, LOGIN_COOKIE)
+        username, name = username.strip().lower(), name.strip()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{2,63}", username) or len(name) < 2 or "\x00" in name:
+            return public_form(request, "register.html", "Revisa el nombre y el usuario.", 422)
+        if not password.strip():
+            return public_form(request, "register.html", "Escribe una contraseña válida.", 422)
+        if username in RESERVED_USERNAMES:
+            return public_form(request, "register.html", "El usuario no está disponible.", 409)
+        db.add(User(username=username, name=name, password_hash=PASSWORDS.hash(password), role=Role.REQUESTER))
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            return public_form(request, "register.html", "El usuario no está disponible.", 409)
+        return RedirectResponse("/login?registered=1", 303)
 
     @app.post("/login")
     def login(request: Request, db: Db, username: Annotated[str, Form(max_length=64)],
               password: Annotated[str, Form(max_length=256)], csrf: Annotated[str, Form()]):
         check_csrf(request, csrf, LOGIN_COOKIE)
         user = db.scalar(select(User).where(User.username == username.strip().lower()))
-        if not PASSWORDS.verify(password, user.password_hash if user else DUMMY_HASH) or not user:
-            return login_page(request, "Usuario o contraseña incorrectos.", 401)
-        token = start_session(db, user.id, request.cookies.get(SESSION_COOKIE))
+        if not password_matches(password, user.password_hash if user else DUMMY_HASH) or not user:
+            return public_form(request, error="Usuario o contraseña incorrectos.", status_code=401)
+        token = tokens.start(db, user.id, request.cookies.get(SESSION_COOKIE))
         response = RedirectResponse("/", 303)
         response.delete_cookie(LOGIN_COOKIE, secure=secure, httponly=True, samesite="strict")
         response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_SECONDS, httponly=True,
@@ -170,7 +234,7 @@ def create_app(database_url: str | None = None, secure_cookies: bool | None = No
                       category: Annotated[Category, Form()], priority: Annotated[Priority, Form()]):
         check_csrf(request, csrf)
         title, description = title.strip(), description.strip()
-        if len(title) < 5 or len(description) < 10:
+        if len(title) < 5 or len(description) < 10 or "\x00" in title + description:
             return render(request, "new.html", 422, **session_context(request, active),
                           categories=Category, priorities=Priority,
                           fields=dict(title=title, description=description, category=category, priority=priority),
@@ -224,6 +288,8 @@ def create_app(database_url: str | None = None, secure_cookies: bool | None = No
             raise HTTPException(403, "Tu rol no puede cambiar este estado.")
         if status not in allowed_states(ticket, active.user):
             raise HTTPException(409, "El cambio de estado no está permitido.")
+        if "\x00" in note:
+            raise HTTPException(422, "La nota contiene caracteres inválidos.")
         summary = f"Estado: {ticket.status} → {status}."
         if note.strip():
             summary += f" {note.strip()}"

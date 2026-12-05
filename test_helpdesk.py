@@ -1,4 +1,5 @@
 import re
+from secrets import token_urlsafe
 from time import time
 
 import pytest
@@ -10,7 +11,7 @@ from helpdesk.main import create_app
 from helpdesk.models import LoginSession, Role, User
 from helpdesk.security import PASSWORDS, SESSION_COOKIE
 
-PASSWORD = "isolated-test-password"
+PASSWORD = token_urlsafe(16)
 
 
 @pytest.fixture
@@ -153,20 +154,169 @@ def test_n8n_notification_after_creation(lab, monkeypatch):
     )]
 
 
-def test_demo_seed_is_idempotent(tmp_path, monkeypatch, capsys):
+def test_demo_seed_repairs_requester_without_losing_data(tmp_path, monkeypatch, capsys):
     from sqlalchemy import func, select
 
     from helpdesk import seed
-    from helpdesk.models import Ticket
+    from helpdesk.models import Ticket, TicketEvent
 
     demo = create_app(f"sqlite:///{(tmp_path / 'demo.sqlite3').as_posix()}")
     monkeypatch.setattr(seed, "app", demo)
-    seed.seed()
-    credentials = dict(line.split(": ", 1) for line in capsys.readouterr().out.splitlines())
-    assert set(credentials) == {"admin", "tecnico", "solicitante"}
+    previous = token_urlsafe(12)
+    replacement = token_urlsafe(12)
+    seed.seed(read_password=lambda _: previous)
+    assert previous not in capsys.readouterr().out
     with TestClient(demo, follow_redirects=False) as client:
-        assert login(client, "admin", credentials["admin"]).status_code == 303
-        seed.seed()
-        assert "ya existen" in capsys.readouterr().out
+        for account, displayed_name in seed.ACCOUNTS.items():
+            assert login(client, account, previous).status_code == 303
+            assert displayed_name[0] in client.get("/").text
+            logout(client)
+        assert login(client, "solicitante", previous).status_code == 303
+        assert client.post("/tickets", data=ticket_form(client)).status_code == 303
+
         with Session(demo.state.engine) as db:
-            assert db.scalar(select(func.count()).select_from(Ticket)) == 2
+            requester = db.scalar(select(User).where(User.username == "solicitante"))
+            requester_id = requester.id
+            requester.name = "Nombre anterior"
+            db.commit()
+
+        seed.seed(("solicitante",), lambda _: replacement)
+        assert replacement not in capsys.readouterr().out
+        assert client.get("/").status_code == 303
+        assert login(client, "solicitante", previous).status_code == 401
+        assert login(client, "  SOLICITANTE  ", replacement).status_code == 303
+        assert "María López" in client.get("/").text
+        seed.seed(read_password=lambda _: pytest.fail("No debe solicitar otra contraseña."))
+
+        with Session(demo.state.engine) as db:
+            requester = db.get(User, requester_id)
+            assert requester.name == "María López"
+            assert requester.password_hash.startswith("$argon2id$")
+            assert db.scalar(select(func.count()).select_from(Ticket)) == 3
+            assert db.scalar(select(func.count()).select_from(TicketEvent)) == 4
+
+
+def test_registration_grants_requester_access_only(lab):
+    from sqlalchemy import select
+
+    client, engine = lab
+    data = {
+        "username": "nueva.cuenta", "name": "Nueva Persona", "password": PASSWORD,
+        "role": "administrador", "is_admin": "true",
+    }
+    assert client.post("/register", data=data | {"csrf": "invalid"}).status_code == 403
+    for reserved in ("ADMIN", "tecnico", "solicitante"):
+        assert client.post("/register", data=data | {
+            "username": reserved, "csrf": csrf(client.get("/register")),
+        }).status_code == 409
+    assert client.post("/register", data=data | {"csrf": csrf(client.get("/register"))}).status_code == 303
+    assert client.post("/register", data=data | {"csrf": csrf(client.get("/register"))}).status_code == 409
+    with Session(engine) as db:
+        user = db.scalar(select(User).where(User.username == "nueva.cuenta"))
+        assert user.role == Role.REQUESTER
+        assert user.password_hash.startswith("$argon2id$")
+    assert login(client, "nueva.cuenta").status_code == 303
+    path = client.post("/tickets", data=ticket_form(client)).headers["location"]
+    assert post_ticket_action(client, path, "assign", technician_id=2).status_code == 403
+
+
+def test_health_static_and_database_failure(lab):
+    from sqlalchemy.exc import OperationalError
+
+    client, engine = lab
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+    assert response.headers["cache-control"] == "no-store"
+    assert client.get("/static/helpdesk.css").status_code == 200
+
+    with pytest.MonkeyPatch.context() as patch:
+        def unavailable():
+            raise OperationalError("private configuration", {}, Exception("connection unavailable"))
+        patch.setattr(engine, "connect", unavailable)
+        response = client.get("/health")
+        assert response.status_code == 503
+        assert response.json() == {"status": "unavailable"}
+
+
+def test_production_requires_secret_and_postgres(monkeypatch):
+    from helpdesk.database import build_engine
+
+    monkeypatch.setenv("HELPDESK_ENV", "production")
+    monkeypatch.delenv("HELPDESK_SECRET_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="HELPDESK_SECRET_KEY"):
+        create_app()
+    monkeypatch.setenv("HELPDESK_SECRET_KEY", token_urlsafe(32))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    with pytest.raises(RuntimeError, match="DATABASE_URL"):
+        create_app()
+    with pytest.raises(RuntimeError, match="PostgreSQL"):
+        create_app("sqlite:///discard.sqlite3")
+
+    monkeypatch.setenv("DATABASE_URL", "postgres://demo@local-pooler.example.invalid/db?sslmode=require&channel_binding=require")
+    production = create_app(secure_cookies=False)
+    engine = production.state.engine
+    assert engine.dialect.driver == "psycopg"
+    assert engine.url.query["sslmode"] == "require"
+    assert engine.url.query["channel_binding"] == "require"
+    assert engine.pool.size() == 3
+    assert production.openapi_url is None
+    with pytest.raises(RuntimeError, match="TLS"):
+        build_engine("postgresql://demo@local.example.invalid/db?sslmode=disable", production=True)
+
+
+def test_production_cookies_and_headers(tmp_path, monkeypatch):
+    from helpdesk import main
+
+    engine = main.build_engine(f"sqlite:///{(tmp_path / 'cookies.sqlite3').as_posix()}")
+    monkeypatch.setenv("HELPDESK_ENV", "production")
+    monkeypatch.setenv("HELPDESK_SECRET_KEY", token_urlsafe(32))
+    monkeypatch.setattr(main, "build_engine", lambda *_, **__: engine)
+    with TestClient(main.create_app(secure_cookies=False), base_url="https://testserver",
+                    follow_redirects=False) as client:
+        with Session(engine) as db:
+            db.add(User(username="demo", name="Demo", role=Role.REQUESTER,
+                        password_hash=PASSWORDS.hash(PASSWORD)))
+            db.commit()
+        response = client.get("/login")
+        assert "Secure" in response.headers["set-cookie"]
+        assert response.headers["strict-transport-security"] == "max-age=31536000"
+        result = login(client, "demo")
+        assert result.status_code == 303
+        assert any(header.startswith(f"{SESSION_COOKIE}=") and "Secure" in header
+                   for header in result.headers.get_list("set-cookie"))
+        assert client.get("/").status_code == 200
+        assert client.get("/docs").status_code == 404
+
+
+@pytest.mark.parametrize("backend", ["sqlite", "postgresql"])
+def test_data_persists_after_app_restart(backend, tmp_path, monkeypatch):
+    import os
+    from secrets import token_hex
+
+    from sqlalchemy.engine import make_url
+
+    if backend == "sqlite":
+        url = f"sqlite:///{(tmp_path / 'persistent.sqlite3').as_posix()}"
+    else:
+        url = os.getenv("TEST_POSTGRES_URL")
+        if not url:
+            pytest.skip("TEST_POSTGRES_URL requiere PostgreSQL local de pruebas.")
+        assert make_url(url).host in {"127.0.0.1", "localhost", "::1"}
+    monkeypatch.setenv("HELPDESK_SECRET_KEY", token_urlsafe(32))
+    username = f"persist-{token_hex(6)}"
+    with TestClient(create_app(url), follow_redirects=False) as client:
+        assert client.get("/health").status_code == 200
+        assert client.post("/register", data={
+            "username": username, "name": "Persona de prueba", "password": PASSWORD,
+            "csrf": csrf(client.get("/register")),
+        }).status_code == 303
+        assert login(client, username).status_code == 303
+        path = client.post("/tickets", data=ticket_form(client)).headers["location"]
+        session_token = client.cookies[SESSION_COOKIE]
+    with TestClient(create_app(url), follow_redirects=False) as client:
+        client.cookies.set(SESSION_COOKIE, session_token)
+        response = client.get(path)
+        assert response.status_code == 200
+        assert "Problema de red" in response.text
+        assert "Solicitud registrada." in response.text
