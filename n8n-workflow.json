@@ -1,0 +1,55 @@
+{
+  "name": "Mesa de Ayuda TIC - Notificación de tickets",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "helpdesk-ticket",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "8e80844a-9d84-4bbc-a0b5-7090a40e2946",
+      "name": "Evento de ticket",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "aef24b97-8217-4a02-805f-b895992605e6"
+    },
+    {
+      "parameters": {
+        "jsCode": "const { event, ticket_id, status, version } = $input.first().json.body ?? {};\nconst valid = Number.isInteger(ticket_id) && ticket_id > 0 &&\n  Number.isInteger(version) && version > 0 &&\n  ((event === 'ticket.created' && status === 'abierto') ||\n   (event === 'ticket.assigned' && status === 'asignado') ||\n   (event === 'ticket.status_changed' &&\n    ['en proceso', 'resuelto', 'cerrado'].includes(status)));\nif (!valid) throw new Error('Evento de ticket inválido');\nreturn [{ json: { event, ticket_id, status, version,\n  message: 'Solicitud #' + ticket_id + ' · ' + status } }];"
+      },
+      "id": "0497392b-6d18-4472-b02c-84c04b859806",
+      "name": "Preparar notificación",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Evento de ticket": {
+      "main": [
+        [
+          {
+            "node": "Preparar notificación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

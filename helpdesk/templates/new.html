@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Nueva solicitud · Mesa de Ayuda TIC{% endblock %}
+{% block content %}
+<a class="back-link" href="/">← Solicitudes</a>
+<section class="panel compact">
+  <h1>Nueva solicitud</h1>
+  {% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="/tickets" class="form-stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Asunto<input class="form-control" name="title" minlength="5" maxlength="120" value="{{ fields.get('title', '') }}" required></label>
+    <label>Descripción<textarea class="form-control" name="description" minlength="10" maxlength="4000" rows="5" required>{{ fields.get('description', '') }}</textarea></label>
+    <label>Categoría
+      <select class="form-select" name="category" required>
+        {% for category in categories %}<option {% if fields.category == category %}selected{% endif %}>{{ category }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Prioridad
+      <select class="form-select" name="priority" required>
+        {% for priority in priorities %}<option {% if fields.get('priority', 'Media') == priority %}selected{% endif %}>{{ priority }}</option>{% endfor %}
+      </select>
+    </label>
+    <button class="btn btn-primary">Registrar solicitud</button>
+  </form>
+</section>
+{% endblock %}

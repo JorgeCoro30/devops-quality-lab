@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-heading">
+  <h1>Solicitudes de soporte</h1>
+  <a class="btn btn-primary" href="/tickets/new">Nueva solicitud</a>
+</div>
+<nav class="metrics" aria-label="Filtrar por estado">
+  <a class="metric {% if not selected %}active{% endif %}" href="/" {% if not selected %}aria-current="page"{% endif %}>
+    <span>Total</span><strong>{{ counts.values()|sum }}</strong>
+  </a>
+  {% for status in statuses %}
+  <a class="metric {% if selected == status %}active{% endif %}" href="/?status={{ status|urlencode }}" {% if selected == status %}aria-current="page"{% endif %}>
+    <span>{{ status|capitalize }}</span><strong>{{ counts.get(status, 0) }}</strong>
+  </a>
+  {% endfor %}
+</nav>
+<section class="panel">
+  <h2>{{ selected|capitalize if selected else "Todas las solicitudes" }}</h2>
+  {% if tickets %}
+  <div class="table-responsive">
+    <table class="table align-middle mb-0">
+      <thead><tr><th scope="col">Solicitud</th><th scope="col">Categoría</th><th scope="col">Prioridad</th><th scope="col">Estado</th><th scope="col">Responsable</th></tr></thead>
+      <tbody>
+        {% for ticket in tickets %}
+        <tr>
+          <td><small class="ticket-id">#{{ ticket.id }}</small> <a href="/tickets/{{ ticket.id }}">{{ ticket.title }}</a></td>
+          <td>{{ ticket.category }}</td><td>{{ ticket.priority }}</td>
+          <td><span class="status">{{ ticket.status|capitalize }}</span></td>
+          <td>{{ ticket.technician.name if ticket.technician else "Sin asignar" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="mb-0">No hay solicitudes para este filtro.</p>{% endif %}
+</section>
+{% endblock %}
