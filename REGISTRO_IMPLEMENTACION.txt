@@ -303,3 +303,36 @@ está habilitado. El SonarQube local sigue privado. La ejecución remota de
 ese job exige un runner dedicado y un secreto de proyecto. Azure conserva
 el 85 % de cobertura como condición del empaquetado. No se modificaron
 main, datos o cuentas en Neon, ni se efectuaron nuevos despliegues.
+
+Publicación confirmada en Azure Repos
+Azure confirmó la rama codex/helpdesk-devsecops en d519e38, que incluye
+ffc6266 y el empaquetado. No se publicó main ni se forzó la actualización.
+El API REST de Pipelines devolvió HTTP 401 con el acceso de Git. El conector
+oficial de Azure DevOps identificó AadUserStateException: requiere abrir la
+organización en el navegador con la identidad autorizada para materializarla.
+No se verificaron ejecución, artefacto descargable ni capturas remotas.
+
+Entrega durable de eventos y validación de la rama | 2026-12-05
+El usuario confirmó una ejecución Azure satisfactoria de d519e38, con 91,58 %
+y los artefactos helpdesk-tic.zip y Code Coverage Report_2. Es el resultado
+informado por el operador para esa revisión, anterior a este cambio.
+
+Las altas, asignaciones y cambios de estado escriben su evento de n8n en la
+misma transacción del ticket. Se usa una tabla nueva, sin modificar las tablas
+existentes. El envío inmediato y el proceso de recuperación comparten una
+reserva temporal por evento; los errores reprograman el intento con espera
+creciente, y al reiniciar se recuperan los eventos pendientes. La entrega es
+al menos una vez: el ticket, evento y versión permiten identificar reenvíos.
+Solo se envían los campos mínimos, y se conserva HTTPS en producción.
+Pruebas locales con SQLite y PostgreSQL temporal: 25 aprobadas, 91,47 % de
+cobertura Helpdesk, umbral de 85 % superado. La prueba de recuperación
+confirmó que un error de red conserva el evento tras reiniciar y que una
+entrega exitosa ya no se reintenta.
+
+GitHub Actions conserva su suite y ahora exige 85 % de cobertura. La revisión
+automática rechazó registrar un runner persistente en este equipo por el
+acceso duradero que daría a los workflows del repositorio. No se registró un
+runner ni se reutilizó una credencial personal para SONAR_TOKEN. GitHub
+también devolvió HTTP 403 en la consulta de reglas de main en este repositorio
+privado. El último Quality Gate publicado sigue siendo el de la revisión
+anterior; no se atribuye al cambio de la cola.

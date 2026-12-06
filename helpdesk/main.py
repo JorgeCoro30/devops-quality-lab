@@ -1,3 +1,4 @@
+from asyncio import Event, create_task
 from collections import Counter
 from contextlib import asynccontextmanager
 import logging
@@ -19,7 +20,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from .database import build_engine, initialize_schema
 from .models import Category, LoginSession, Priority, Role, Status, Ticket, TicketEvent, User
-from .notifications import notify_ticket, ticket_payload
+from .notifications import deliver_pending, delivery_loop, queue_notification
 from .security import (
     DUMMY_HASH, LOGIN_COOKIE, PASSWORDS, SESSION_COOKIE, SESSION_SECONDS,
     SessionTokens, password_matches,
@@ -50,11 +51,17 @@ def create_app(database_url: str | None = None, secure_cookies: bool | None = No
 
     @asynccontextmanager
     async def lifespan(_):
+        initialize_schema(engine)
+        stop = Event()
+        worker = create_task(delivery_loop(engine, stop))
         try:
-            initialize_schema(engine)
             yield
         finally:
-            engine.dispose()
+            stop.set()
+            try:
+                await worker
+            finally:
+                engine.dispose()
 
     app = FastAPI(title="Mesa de Ayuda TIC", lifespan=lifespan, debug=False,
                   openapi_url=None if production else "/openapi.json")
@@ -136,12 +143,15 @@ def create_app(database_url: str | None = None, secure_cookies: bool | None = No
     def record(db, ticket, user, summary):
         db.add(TicketEvent(ticket_id=ticket.id, author_id=user.id, summary=summary))
 
-    def commit_update(db):
+    def commit_update(db, ticket, event, tasks):
         try:
+            db.flush()
+            delivery = queue_notification(db, event, ticket)
             db.commit()
         except StaleDataError:
             db.rollback()
             raise HTTPException(409, "La solicitud cambió. Recarga la página y vuelve a intentarlo.") from None
+        tasks.add_task(deliver_pending, engine, delivery.id)
 
     def allowed_states(ticket, user):
         if user.role == Role.ADMIN:
@@ -244,8 +254,7 @@ def create_app(database_url: str | None = None, secure_cookies: bool | None = No
         db.add(ticket)
         db.flush()
         record(db, ticket, active.user, "Solicitud registrada.")
-        db.commit()
-        tasks.add_task(notify_ticket, ticket_payload("ticket.created", ticket))
+        commit_update(db, ticket, "ticket.created", tasks)
         return RedirectResponse(f"/tickets/{ticket.id}", 303)
 
     @app.get("/tickets/{ticket_id}")
@@ -272,8 +281,7 @@ def create_app(database_url: str | None = None, secure_cookies: bool | None = No
             ticket.technician_id = technician.id
             ticket.status = Status.ASSIGNED
             record(db, ticket, active.user, f"Solicitud asignada a {technician.name}.")
-            commit_update(db)
-            tasks.add_task(notify_ticket, ticket_payload("ticket.assigned", ticket))
+            commit_update(db, ticket, "ticket.assigned", tasks)
         return RedirectResponse(f"/tickets/{ticket.id}", 303)
 
     @app.post("/tickets/{ticket_id}/status")
@@ -295,8 +303,7 @@ def create_app(database_url: str | None = None, secure_cookies: bool | None = No
             summary += f" {note.strip()}"
         ticket.status = status
         record(db, ticket, active.user, summary)
-        commit_update(db)
-        tasks.add_task(notify_ticket, ticket_payload("ticket.status_changed", ticket))
+        commit_update(db, ticket, "ticket.status_changed", tasks)
         return RedirectResponse(f"/tickets/{ticket.id}", 303)
 
     return app

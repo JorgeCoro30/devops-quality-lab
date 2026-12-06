@@ -99,3 +99,13 @@ DEMO_ACCOUNTS = {
     "tecnico": ("Diego Ruiz", Role.TECH),
     "solicitante": ("María López", Role.REQUESTER),
 }
+
+
+class NotificationDelivery(Base):
+    __tablename__ = "notification_deliveries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    payload: Mapped[str] = mapped_column(Text)
+    available_at: Mapped[int] = mapped_column(index=True)
+    attempts: Mapped[int] = mapped_column(default=0)
+    delivered: Mapped[bool] = mapped_column(default=False)
