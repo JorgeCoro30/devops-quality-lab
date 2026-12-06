@@ -6,10 +6,8 @@
         "httpMethod": "POST",
         "path": "helpdesk-ticket",
         "authentication": "headerAuth",
-        "responseMode": "onReceived",
-        "options": {
-          "responseCode": 202
-        }
+        "responseMode": "responseNode",
+        "options": {}
       },
       "id": "8e80844a-9d84-4bbc-a0b5-7090a40e2946",
       "name": "Evento de ticket",
@@ -33,6 +31,23 @@
         260,
         0
       ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "8dac093f-a90a-4a95-a1b1-81c06ee9f221",
+      "name": "Confirmar evento validado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        520,
+        0
+      ]
     }
   ],
   "connections": {
@@ -46,10 +61,22 @@
           }
         ]
       ]
+    },
+    "Preparar notificación": {
+      "main": [
+        [
+          {
+            "node": "Confirmar evento validado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "all"
   }
 }

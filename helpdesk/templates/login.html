@@ -4,7 +4,7 @@
 <section class="panel compact">
   <h1>Iniciar sesión</h1>
   {% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
-  {% if request.query_params.get("registered") == "1" %}<p class="alert alert-success" role="status">Cuenta creada. Ya puedes iniciar sesión.</p>{% endif %}
+  {% if request.query_params.get("registered") == "1" %}<output class="alert alert-success d-block">Cuenta creada. Ya puedes iniciar sesión.</output>{% endif %}
   <form method="post" action="/login" class="form-stack">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Usuario<input class="form-control" name="username" maxlength="64" autocomplete="username" required autofocus></label>

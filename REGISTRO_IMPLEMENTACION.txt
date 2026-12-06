@@ -197,3 +197,46 @@ una organización/proyecto de Azure configurados ni una sesión de Azure CLI,
 y el control del navegador no se inició. Azure no devolvió un ID de ejecución.
 Las cuentas, sesiones y datos de Neon no se modificaron. La rotación no forma
 parte de esta ejecución por indicación expresa del usuario.
+
+Análisis publicado e integración n8n | 2026-12-05
+
+SonarQube
+Clave del proyecto existente confirmada por el operador: Mesa-de-Ayuda-TIC.
+SonarScanner 8.1 analizó las fuentes de helpdesk, las plantillas, el CSS y
+las pruebas de la aplicación. La calculadora quedó fuera de este proyecto.
+Tras el fallo de PowerShell Security, se usó Read-Host -AsSecureString y
+conversión en memoria en el mismo proceso del escáner. SONAR_TOKEN se eliminó
+al terminar cada ejecución. No se guardó el token.
+Se evitó el acceso denegado a .pytest_cache mediante una vista temporal de los
+archivos de la rama. Se restauraron los directorios temporales de Tomcat y del
+Compute Engine de SonarQube que faltaban; no se modificó la base del servidor.
+El informe detectó complejidad en la configuración PostgreSQL y un problema
+de accesibilidad en el mensaje de registro. Se separó la configuración del
+motor, conservando las restricciones de TLS, y se sustituyó el rol de estado
+por output nativo. Una validación focalizada confirmó las rutas TLS, el rechazo
+de parámetros inválidos y el mensaje en una app con SQLite de prueba.
+SonarQube importó los XML de cobertura previa y focalizada. El reanálisis
+terminó con EXECUTION SUCCESS y Quality Gate PASSED.
+Tarea CE: ab4a3293-0b1c-438b-820f-024093a5d8b9.
+Panel: http://127.0.0.1:9000/dashboard?id=Mesa-de-Ayuda-TIC
+
+GitHub Actions
+El workflow existente conserva las pruebas y la carga de cobertura. El job
+SonarQube descarga ese artefacto, adapta las rutas y espera el Quality Gate.
+Solo ejecuta el análisis en main, con SONAR_ENABLED=true y un runner Windows
+self-hosted de etiqueta sonar-lab. Falta un runner dedicado registrado y un
+secreto de análisis en GitHub. No se ejecutó este job en GitHub.
+
+n8n
+Se importó y publicó n8n-workflow.json en una instancia real local de n8n
+2.50.7 con Node.js 24, limitada a loopback y con una credencial de prueba.
+Se verificó HTTP 202 tras validar un evento de asignación, el rechazo de una
+petición sin credencial y de una transición inválida, y el registro de una
+ejecución originada por la creación de un ticket sintético de FastAPI.
+El flujo devuelve el contenido de la notificación y guarda la ejecución.
+No se configuró un canal externo ni se conectó el Render de producción.
+
+Azure DevOps
+El pipeline sigue publicado en la rama de implementación. No se recibió la
+URL de la organización ni el nombre del proyecto y no hubo ejecución remota.
+No se repitió la suite aprobada ni se modificaron main, Render o Neon.
