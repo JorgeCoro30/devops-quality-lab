@@ -37,7 +37,7 @@ stages:
             inputs:
               versionSpec: "3.12"
 
-          - script: python -m pip install --require-hashes -r requirements-ci.lock
+          - script: python -m pip install --only-binary :all: --require-hashes -r requirements-ci.lock
             displayName: Instalar dependencias
 
           - script: python -m pytest -v --cov=helpdesk --cov-report=xml --cov-report=term-missing --cov-fail-under=85 --junitxml=pytest-results.xml
