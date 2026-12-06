@@ -240,3 +240,33 @@ Azure DevOps
 El pipeline sigue publicado en la rama de implementación. No se recibió la
 URL de la organización ni el nombre del proyecto y no hubo ejecución remota.
 No se repitió la suite aprobada ni se modificaron main, Render o Neon.
+
+Artefacto de compilación en Azure Pipelines | 2026-12-05
+
+Se reorganizó azure-pipelines.yml en las etapas CI y Package. Se conservaron
+los disparadores, las dependencias, el contenedor PostgreSQL de pruebas, una
+sola ejecución de pytest, el control global de Helpdesk con --cov-fail-under=85
+y la publicación de JUnit y cobertura aun si fallan las pruebas.
+Package requiere CI satisfactoria. Copia por lista permitida los módulos de
+ejecución, las plantillas, el CSS y las dependencias de ejecución. ArchiveFiles@2
+crea helpdesk-tic.zip sin el directorio de preparación como raíz;
+PublishPipelineArtifact@1 publica el ZIP como helpdesk-tic.
+requirements-runtime.txt es el manifiesto de ejecución. requirements.txt lo
+incluye y agrega pytest y pytest-cov. El ZIP contiene el manifiesto de ejecución
+con el nombre requirements.txt. Excluye pruebas, cachés, .venv, bases SQLite,
+.env, reportes y las herramientas de aprovisionamiento de cuentas de demo.
+
+Validación local
+- Pytest con SQLite y PostgreSQL local temporal: 20 aprobadas, cobertura
+  global de Helpdesk 91,12 %, umbral de 85 % superado. Dos avisos de deprecación.
+- Se ejecutó el mismo script de preparación del YAML. El ZIP local tuvo
+  14 archivos. Tras extraerlo, Uvicorn inició con SQLite temporal; /health,
+  /login y /static/helpdesk.css respondieron HTTP 200.
+- Evidencia: evidencias/azure-artefacto-cobertura-local.png.
+- Instalación de requirements.txt validada con pip install --dry-run.
+
+Esta revisión del pipeline se validó localmente. No se realizó push, merge,
+ejecución en Azure DevOps ni despliegue. Para verificar la publicación remota,
+subir el commit de la rama de implementación, ejecutar el pipeline del proyecto
+DevOps-Quality-Lab para esa rama y abrir el artefacto helpdesk-tic en el resumen
+de la ejecución satisfactoria.
