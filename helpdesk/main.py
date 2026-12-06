@@ -303,7 +303,8 @@ def create_app(database_url: str | None = None, secure_cookies: bool | None = No
             summary += f" {note.strip()}"
         ticket.status = status
         record(db, ticket, active.user, summary)
-        commit_update(db, ticket, "ticket.status_changed", tasks)
+        event = "ticket.resolved" if status == Status.RESOLVED else "ticket.status_changed"
+        commit_update(db, ticket, event, tasks)
         return RedirectResponse(f"/tickets/{ticket.id}", 303)
 
     return app

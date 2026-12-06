@@ -33,8 +33,10 @@ def notify_ticket(payload: dict) -> bool:
             raise httpx.InvalidURL("El endpoint de n8n requiere HTTPS en producción.")
         response = httpx.post(url, json=payload, headers={"X-Helpdesk-Token": token}, timeout=3)
         response.raise_for_status()
-        return True
-    except (httpx.HTTPError, httpx.InvalidURL):
+        event_id = f"{payload['ticket_id']}:{payload['version']}:{payload['event']}"
+        acknowledgment = response.json()
+        return response.status_code == 202 and isinstance(acknowledgment, dict) and acknowledgment.get("event_id") == event_id
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
         LOGGER.warning("No se pudo notificar el ticket %s a n8n.", payload["ticket_id"])
         return False
 

@@ -141,7 +141,7 @@ def test_n8n_notification_after_creation(lab, monkeypatch):
         with Session(engine) as db:
             assert db.get(Ticket, json["ticket_id"]).status == "abierto"
         captured.append((url, json, headers, timeout))
-        return httpx.Response(202, request=httpx.Request("POST", url))
+        return httpx.Response(202, json={"event_id": "1:1:ticket.created"}, request=httpx.Request("POST", url))
 
     monkeypatch.setattr(notifications.httpx, "post", receive)
     assert login(client, "requester").status_code == 303
@@ -340,7 +340,7 @@ def test_n8n_webhook_transport_policy(monkeypatch, url, environment, allowed):
     post = Mock()
     monkeypatch.setattr(notifications.httpx, "post", post)
 
-    notifications.notify_ticket({"ticket_id": 1})
+    notifications.notify_ticket({"ticket_id": 1, "version": 1, "event": "ticket.created"})
     assert post.called is allowed
 
 
@@ -363,7 +363,7 @@ def test_n8n_retry_survives_restart(tmp_path, monkeypatch):
         attempts.append(kwargs["json"])
         if len(attempts) == 1:
             raise ConnectError("temporary outage")
-        return Response(202, request=notifications.httpx.Request("POST", url))
+        return Response(202, json={"event_id": "1:1:ticket.created"}, request=notifications.httpx.Request("POST", url))
 
     monkeypatch.setattr(notifications.httpx, "post", post)
     with TestClient(application, follow_redirects=False) as client:

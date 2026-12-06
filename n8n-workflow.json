@@ -21,12 +21,14 @@
     },
     {
       "parameters": {
-        "jsCode": "const { event, ticket_id, status, version } = $input.first().json.body ?? {};\nconst valid = Number.isInteger(ticket_id) && ticket_id > 0 &&\n  Number.isInteger(version) && version > 0 &&\n  ((event === 'ticket.created' && status === 'abierto') ||\n   (event === 'ticket.assigned' && status === 'asignado') ||\n   (event === 'ticket.status_changed' &&\n    ['en proceso', 'resuelto', 'cerrado'].includes(status)));\nif (!valid) {\n  return [{ json: { code: 422, body: { error: 'invalid_ticket_event' } } }];\n}\nreturn [{ json: { code: 202, body: { event, ticket_id, status, version,\n  message: 'Solicitud #' + ticket_id + ' · ' + status } } }];"
+        "mode": "raw",
+        "jsonOutput": "={{ (() => {\n  const { event, ticket_id, status, version } = $json.body ?? {};\n  const valid = Number.isSafeInteger(ticket_id) && ticket_id > 0 &&\n    Number.isSafeInteger(version) && version > 0 &&\n    ((event === 'ticket.created' && status === 'abierto') ||\n     (event === 'ticket.assigned' && status === 'asignado') ||\n     (event === 'ticket.resolved' && status === 'resuelto') ||\n     (event === 'ticket.status_changed' && ['en proceso', 'resuelto', 'cerrado'].includes(status)));\n  if (!valid) return { code: 422, body: { error: 'invalid_ticket_event' } };\n  const event_id = ticket_id + ':' + version + ':' + event;\n  return { code: 202, body: { event_id, event, ticket_id, status, version,\n    message: 'Solicitud #' + ticket_id + ' · ' + status } };\n})() }}",
+        "options": {}
       },
       "id": "0497392b-6d18-4472-b02c-84c04b859806",
       "name": "Preparar notificación",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
       "position": [
         260,
         0

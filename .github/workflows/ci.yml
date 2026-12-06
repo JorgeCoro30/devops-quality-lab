@@ -38,6 +38,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: "pip"
+          cache-dependency-path: requirements-ci.lock
 
       - name: Instalar dependencias
         run: |
@@ -57,13 +58,13 @@ jobs:
           path: coverage.xml
 
   sonar:
-    name: SonarQube Quality Gate
+    name: SonarQube Cloud Quality Gate
     if: >-
-      ${{ vars.SONAR_ENABLED == 'true' && github.ref == 'refs/heads/main'
-          && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+      ${{ vars.SONAR_CLOUD_CI == 'true' &&
+          (github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.full_name == github.repository) }}
     needs: test
-    runs-on: [self-hosted, Windows, sonar-lab]
-    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Descargar código
         uses: actions/checkout@v4
@@ -76,25 +77,14 @@ jobs:
         with:
           name: coverage-report
 
-      - name: Adaptar rutas de cobertura al runner
-        shell: pwsh
-        run: |
-          $path = Join-Path $PWD 'coverage.xml'
-          [xml]$report = Get-Content -LiteralPath $path -Raw
-          $sources = $report.SelectSingleNode('/coverage/sources')
-          $sources.RemoveAll()
-          $source = $report.CreateElement('source')
-          $source.InnerText = '.'
-          [void]$sources.AppendChild($source)
-          $report.Save($path)
-
       - name: Analizar y comprobar Quality Gate
-        uses: SonarSource/sonarqube-scan-action@v7
+        uses: SonarSource/sonarqube-scan-action@c7ee0f9df90b7aa20e8dcf9695dcfe2e7da5b4f2 # v7
         env:
-          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL || 'http://127.0.0.1:9000' }}
+          SONAR_HOST_URL: https://sonarcloud.io
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-          JAVA_TOOL_OPTIONS: -Djdk.net.unixdomain.tmpdir=C:\Windows\Temp
         with:
           args: >
+            -Dsonar.projectKey=JorgeCoro30_devops-quality-lab
+            -Dsonar.organization=${{ vars.SONAR_CLOUD_ORGANIZATION }}
             -Dsonar.qualitygate.wait=true
             -Dsonar.qualitygate.timeout=300
