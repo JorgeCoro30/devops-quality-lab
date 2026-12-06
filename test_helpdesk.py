@@ -320,3 +320,25 @@ def test_data_persists_after_app_restart(backend, tmp_path, monkeypatch):
         assert response.status_code == 200
         assert "Problema de red" in response.text
         assert "Solicitud registrada." in response.text
+
+
+@pytest.mark.parametrize(("url", "environment", "allowed"), [
+    ("http://127.0.0.1:5678/webhook/helpdesk-ticket", "development", True),
+    ("http://127.0.0.1:5678/webhook/helpdesk-ticket", "production", False),
+    ("https://n8n.example.invalid/webhook/helpdesk-ticket", "production", True),
+    ("https://user@n8n.example.invalid/webhook/helpdesk-ticket", "production", False),
+])
+def test_n8n_webhook_transport_policy(monkeypatch, url, environment, allowed):
+    from unittest.mock import Mock
+
+    from helpdesk import notifications
+
+    monkeypatch.setenv("HELPDESK_ENV", environment)
+    monkeypatch.delenv("RENDER", raising=False)
+    monkeypatch.setenv("HELPDESK_N8N_WEBHOOK", url)
+    monkeypatch.setenv("HELPDESK_N8N_TOKEN", "test-only")
+    post = Mock()
+    monkeypatch.setattr(notifications.httpx, "post", post)
+
+    notifications.notify_ticket({"ticket_id": 1})
+    assert post.called is allowed

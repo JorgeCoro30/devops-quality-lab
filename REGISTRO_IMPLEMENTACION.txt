@@ -270,3 +270,36 @@ ejecución en Azure DevOps ni despliegue. Para verificar la publicación remota,
 subir el commit de la rama de implementación, ejecutar el pipeline del proyecto
 DevOps-Quality-Lab para esa rama y abrir el artefacto helpdesk-tic en el resumen
 de la ejecución satisfactoria.
+
+Verificación previa a la publicación del artefacto | 2026-12-05
+La rama codex/helpdesk-devsecops apuntaba a ffc6266, sin cambios pendientes
+antes de este registro y un commit por delante de su seguimiento remoto.
+El único remoto configurado era origin en GitHub. Como no había un remoto
+de Azure Repos confirmado, se detuvo la publicación antes de hacer push.
+No se ejecutó el pipeline nuevo ni se comprobó el artefacto en Azure DevOps.
+No se generaron capturas remotas.
+
+Continuación del laboratorio con Azure Repos y n8n | 2026-12-05
+
+Se configuró azure como segundo remoto del repositorio Azure Repos
+JAGUARCODESECURITY/DevOps-Quality-Lab, conservando origin en GitHub.
+La comprobación Git no interactiva informó que no había autenticación
+reutilizable. Se abrió la autorización oficial de Git Credential Manager.
+Al registrar este punto no se había confirmado la publicación, una ejecución
+del pipeline con ffc6266 ni un artefacto remoto descargable.
+
+n8n responde HTTP 202 solo para un evento autenticado y válido. Una transición
+inválida devuelve HTTP 422 con invalid_ticket_event; el webhook rechaza la
+falta de credencial. FastAPI exige HTTPS para el destino en producción y
+rechaza URLs con credenciales incrustadas. Se aprobaron cuatro casos nuevos
+de la política de transporte. En n8n 2.50.7 se importó y publicó el flujo en
+loopback, se comprobaron las respuestas HTTP y se verificó en su base local
+una ejecución originada por un ticket sintético de FastAPI. No se configuró
+en Render un destino n8n porque no se confirmó una instancia HTTPS accesible.
+
+Se conserva el Quality Gate PASSED ya publicado para Mesa-de-Ayuda-TIC y el
+job de GitHub Actions que reutiliza cobertura y espera el resultado cuando
+está habilitado. El SonarQube local sigue privado. La ejecución remota de
+ese job exige un runner dedicado y un secreto de proyecto. Azure conserva
+el 85 % de cobertura como condición del empaquetado. No se modificaron
+main, datos o cuentas en Neon, ni se efectuaron nuevos despliegues.
