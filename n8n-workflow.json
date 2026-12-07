@@ -35,6 +35,54 @@
       ]
     },
     {
+      "id": "be4eac91-0016-4d4c-987a-0006d5632310",
+      "name": "Evento válido",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.code }}",
+              "rightValue": 202,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "163360e4-045a-4b65-b07a-a37c676e5342",
+      "name": "Registrar evento una sola vez",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        760,
+        -120
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH accepted AS (\n    INSERT INTO helpdesk_events.receipt (event_id, event_type, ticket_id, status, version)\n    VALUES ($1, $2, $3, $4, $5)\n    ON CONFLICT (event_id) DO NOTHING\n    RETURNING event_id\n)\nSELECT 202 AS code,\n       json_build_object('event_id', $1::text, 'duplicate', NOT EXISTS (SELECT 1 FROM accepted)) AS body;",
+        "options": {
+          "queryReplacement": "={{ [$json.body.event_id, $json.body.event, $json.body.ticket_id, $json.body.status, $json.body.version] }}"
+        }
+      }
+    },
+    {
       "parameters": {
         "respondWith": "json",
         "responseBody": "={{ $json.body }}",
@@ -47,7 +95,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
       "position": [
-        520,
+        1000,
         0
       ]
     }
@@ -68,6 +116,35 @@
       "main": [
         [
           {
+            "node": "Evento válido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evento válido": {
+      "main": [
+        [
+          {
+            "node": "Registrar evento una sola vez",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Confirmar evento validado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar evento una sola vez": {
+      "main": [
+        [
+          {
             "node": "Confirmar evento validado",
             "type": "main",
             "index": 0
@@ -79,6 +156,8 @@
   "active": false,
   "settings": {
     "executionOrder": "v1",
-    "saveDataSuccessExecution": "all"
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
   }
 }
