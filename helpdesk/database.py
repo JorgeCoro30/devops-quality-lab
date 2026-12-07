@@ -1,7 +1,7 @@
 import os
 
 from sqlalchemy import create_engine, event, text
-from sqlalchemy.engine import Engine, make_url
+from sqlalchemy.engine import Engine, URL, make_url
 from sqlalchemy.exc import ArgumentError, SQLAlchemyError
 
 from .models import Base
@@ -18,24 +18,7 @@ def build_engine(database_url: str | None = None, *, production: bool = False) -
         raise RuntimeError("La URL de base de datos tiene un formato inválido.") from None
 
     if url.drivername in {"postgres", "postgresql", "postgresql+psycopg"} and url.host and url.database:
-        query = dict(url.query)
-        sslmode = query.get("sslmode", "require")
-        local_postgres = not production and url.host in {"127.0.0.1", "localhost", "::1"}
-        if sslmode not in {"require", "verify-ca", "verify-full"} and not (local_postgres and sslmode == "disable"):
-            raise RuntimeError("PostgreSQL requiere TLS fuera del entorno local.")
-        # Avoid libpq query overrides for credentials, host and other connection parameters.
-        if set(query) - {"sslmode", "channel_binding", "sslrootcert"}:
-            raise RuntimeError("La URL de PostgreSQL contiene parámetros no admitidos.")
-        if any(not isinstance(parameter, str) for parameter in query.values()):
-            raise RuntimeError("La URL de PostgreSQL contiene parámetros repetidos.")
-        if sslmode == "verify-full":
-            query.setdefault("sslrootcert", "system")
-        return create_engine(
-            url.set(drivername="postgresql+psycopg", query=query | {"sslmode": sslmode}),
-            pool_pre_ping=True, pool_size=3, max_overflow=2, pool_recycle=300, pool_timeout=3,
-            connect_args={"prepare_threshold": None, "connect_timeout": 3},
-            hide_parameters=True,
-        )
+        return postgres_engine(url, production=production)
 
     if not production and url.drivername in {"sqlite", "sqlite+pysqlite"}:
         engine = create_engine(url, hide_parameters=True)
@@ -47,6 +30,29 @@ def build_engine(database_url: str | None = None, *, production: bool = False) -
         return engine
 
     raise RuntimeError("Configura una URL válida de PostgreSQL o SQLite local.")
+
+
+def postgres_engine(url: URL, *, production: bool) -> Engine:
+    query = dict(url.query)
+    # Avoid libpq query overrides for credentials, host and other connection parameters.
+    if set(query) - {"sslmode", "channel_binding", "sslrootcert"}:
+        raise RuntimeError("La URL de PostgreSQL contiene parámetros no admitidos.")
+    if any(not isinstance(parameter, str) for parameter in query.values()):
+        raise RuntimeError("La URL de PostgreSQL contiene parámetros repetidos.")
+
+    sslmode = query.get("sslmode", "require")
+    local_postgres = not production and url.host in {"127.0.0.1", "localhost", "::1"}
+    if sslmode not in {"require", "verify-ca", "verify-full"} and not (local_postgres and sslmode == "disable"):
+        raise RuntimeError("PostgreSQL requiere TLS fuera del entorno local.")
+    if sslmode == "verify-full":
+        query.setdefault("sslrootcert", "system")
+
+    return create_engine(
+        url.set(drivername="postgresql+psycopg", query=query | {"sslmode": sslmode}),
+        pool_pre_ping=True, pool_size=3, max_overflow=2, pool_recycle=300, pool_timeout=3,
+        connect_args={"prepare_threshold": None, "connect_timeout": 3},
+        hide_parameters=True,
+    )
 
 
 def initialize_schema(engine: Engine) -> None:

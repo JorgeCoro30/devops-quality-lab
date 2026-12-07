@@ -6,10 +6,8 @@
         "httpMethod": "POST",
         "path": "helpdesk-ticket",
         "authentication": "headerAuth",
-        "responseMode": "onReceived",
-        "options": {
-          "responseCode": 202
-        }
+        "responseMode": "responseNode",
+        "options": {}
       },
       "id": "8e80844a-9d84-4bbc-a0b5-7090a40e2946",
       "name": "Evento de ticket",
@@ -23,14 +21,81 @@
     },
     {
       "parameters": {
-        "jsCode": "const { event, ticket_id, status, version } = $input.first().json.body ?? {};\nconst valid = Number.isInteger(ticket_id) && ticket_id > 0 &&\n  Number.isInteger(version) && version > 0 &&\n  ((event === 'ticket.created' && status === 'abierto') ||\n   (event === 'ticket.assigned' && status === 'asignado') ||\n   (event === 'ticket.status_changed' &&\n    ['en proceso', 'resuelto', 'cerrado'].includes(status)));\nif (!valid) throw new Error('Evento de ticket inválido');\nreturn [{ json: { event, ticket_id, status, version,\n  message: 'Solicitud #' + ticket_id + ' · ' + status } }];"
+        "mode": "raw",
+        "jsonOutput": "={{ (() => {\n  const { event, ticket_id, status, version } = $json.body ?? {};\n  const valid = Number.isSafeInteger(ticket_id) && ticket_id > 0 &&\n    Number.isSafeInteger(version) && version > 0 &&\n    ((event === 'ticket.created' && status === 'abierto') ||\n     (event === 'ticket.assigned' && status === 'asignado') ||\n     (event === 'ticket.resolved' && status === 'resuelto') ||\n     (event === 'ticket.status_changed' && ['en proceso', 'resuelto', 'cerrado'].includes(status)));\n  if (!valid) return { code: 422, body: { error: 'invalid_ticket_event' } };\n  const event_id = ticket_id + ':' + version + ':' + event;\n  return { code: 202, body: { event_id, event, ticket_id, status, version,\n    message: 'Solicitud #' + ticket_id + ' · ' + status } };\n})() }}",
+        "options": {}
       },
       "id": "0497392b-6d18-4472-b02c-84c04b859806",
       "name": "Preparar notificación",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
       "position": [
         260,
+        0
+      ]
+    },
+    {
+      "id": "be4eac91-0016-4d4c-987a-0006d5632310",
+      "name": "Evento válido",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.code }}",
+              "rightValue": 202,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "163360e4-045a-4b65-b07a-a37c676e5342",
+      "name": "Registrar evento una sola vez",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        760,
+        -120
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH accepted AS (\n    INSERT INTO helpdesk_events.receipt (event_id, event_type, ticket_id, status, version)\n    VALUES ($1, $2, $3, $4, $5)\n    ON CONFLICT (event_id) DO NOTHING\n    RETURNING event_id\n)\nSELECT 202 AS code,\n       json_build_object('event_id', $1::text, 'duplicate', NOT EXISTS (SELECT 1 FROM accepted)) AS body;",
+        "options": {
+          "queryReplacement": "={{ [$json.body.event_id, $json.body.event, $json.body.ticket_id, $json.body.status, $json.body.version] }}"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.body }}",
+        "options": {
+          "responseCode": "={{ $json.code }}"
+        }
+      },
+      "id": "8dac093f-a90a-4a95-a1b1-81c06ee9f221",
+      "name": "Confirmar evento validado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1000,
         0
       ]
     }
@@ -46,10 +111,53 @@
           }
         ]
       ]
+    },
+    "Preparar notificación": {
+      "main": [
+        [
+          {
+            "node": "Evento válido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evento válido": {
+      "main": [
+        [
+          {
+            "node": "Registrar evento una sola vez",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Confirmar evento validado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar evento una sola vez": {
+      "main": [
+        [
+          {
+            "node": "Confirmar evento validado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
   }
 }

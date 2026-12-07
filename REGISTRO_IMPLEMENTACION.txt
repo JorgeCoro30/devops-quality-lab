@@ -143,3 +143,196 @@ segura con la DATABASE_URL de destino en el entorno:
   .\.venv\Scripts\python.exe -m helpdesk.seed --users-only
 Validar /health y los tres roles sobre la URL HTTPS pública antes de demostrar.
 Esta sesión no publicó la rama ni aprovisionó servicios externos.
+
+Consolidación DevSecOps | rama codex/helpdesk-devsecops
+
+Credenciales de producción
+Se añadió helpdesk.credentials. La vista previa es de solo lectura, exige
+PostgreSQL/neondb y verifica usuario, nombre y rol. --apply confirma el destino,
+solicita las tres contraseñas sin eco, valida que sean distintas y nuevas,
+y escribe los hashes Argon2 en una sola transacción. Bloquea las filas antes
+de comparar con la vista previa e invalida solamente las sesiones afectadas.
+La vista previa real en Neon confirmó admin/Jorge Coro (ID 1),
+tecnico/Diego Ruiz (ID 2) y solicitante/María López (ID 3).
+No se han modificado cuentas ni datos en producción.
+Comando: python -m helpdesk.credentials [--apply], con DATABASE_URL inyectada
+solo en el entorno del proceso. El modo --apply requiere autorización y que
+el operador introduzca las contraseñas en una terminal real.
+Validación nueva: pytest -q test_helpdesk_credentials.py, 4 aprobadas y 86 %
+de cobertura del módulo de credenciales. Prueba alcance, integridad de tickets
+e historial, cancelación por cambios concurrentes y confirmación de contraseña.
+
+SonarQube
+Servidor local 26.9.0 en estado UP. Se configuró el proyecto separado
+Mesa-Ayuda-TIC, con fuentes en helpdesk y archivos pytest como pruebas.
+El escáner CLI 8.1 llegó al servidor tras fijar únicamente para el proceso
+JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=C:\Windows\Temp.
+El intento quedó en HTTP 401 por falta de token. No hay análisis, incidencias
+evaluadas ni Quality Gate para esta ejecución. Se prepararon fuera del
+repositorio dos XML para importar: cobertura previa de fuentes sin cambios de
+línea (se excluyeron la calculadora y seed.py) y cobertura nueva de credenciales.
+El escáner se invoca con SONAR_HOST_URL, SONAR_TOKEN y la ruta de ambos XML,
+sin guardar el token en Git. Queda pendiente autorizarlo y revisar el resultado.
+
+Azure DevOps
+Se amplió azure-pipelines.yml con PR hacia main, PostgreSQL de prueba desechable
+en puerto dinámico, instalación de dependencias, publicación JUnit y cobertura,
+y umbral de cobertura del producto de 85 %. El job falla si hay pruebas
+fallidas, baja cobertura o faltan reportes. Se validaron localmente el YAML,
+el puerto del servicio y las condiciones. Falta asociar el pipeline en Azure
+DevOps, ejecutar en un agente y exigir su check en GitHub para bloquear merges.
+Render y Neon de producción no se reconfiguraron ni se redesplegaron.
+
+Seguimiento SonarQube y Azure
+El usuario indicó que ya introdujo el token. Se repitió solo SonarScanner.
+El servidor devolvió HTTP 401 en /api/v2/analysis/version. El canal de entrada
+previsto no entregó el archivo DPAPI a la sesión del agente; el escáner salió
+sin token. Este fallo no confirma un problema de permisos ni de alcance del
+token. No se obtuvo análisis ni Quality Gate y no se generó otro token.
+La recuperación por portapapeles quedó rechazada por la revisión automática.
+Se conserva el ajuste de Java y los XML para repetir el análisis autenticado.
+
+GitHub, en main, informó únicamente el check de GitHub Actions. No se encontró
+una organización/proyecto de Azure configurados ni una sesión de Azure CLI,
+y el control del navegador no se inició. Azure no devolvió un ID de ejecución.
+Las cuentas, sesiones y datos de Neon no se modificaron. La rotación no forma
+parte de esta ejecución por indicación expresa del usuario.
+
+Análisis publicado e integración n8n | 2026-12-05
+
+SonarQube
+Clave del proyecto existente confirmada por el operador: Mesa-de-Ayuda-TIC.
+SonarScanner 8.1 analizó las fuentes de helpdesk, las plantillas, el CSS y
+las pruebas de la aplicación. La calculadora quedó fuera de este proyecto.
+Tras el fallo de PowerShell Security, se usó Read-Host -AsSecureString y
+conversión en memoria en el mismo proceso del escáner. SONAR_TOKEN se eliminó
+al terminar cada ejecución. No se guardó el token.
+Se evitó el acceso denegado a .pytest_cache mediante una vista temporal de los
+archivos de la rama. Se restauraron los directorios temporales de Tomcat y del
+Compute Engine de SonarQube que faltaban; no se modificó la base del servidor.
+El informe detectó complejidad en la configuración PostgreSQL y un problema
+de accesibilidad en el mensaje de registro. Se separó la configuración del
+motor, conservando las restricciones de TLS, y se sustituyó el rol de estado
+por output nativo. Una validación focalizada confirmó las rutas TLS, el rechazo
+de parámetros inválidos y el mensaje en una app con SQLite de prueba.
+SonarQube importó los XML de cobertura previa y focalizada. El reanálisis
+terminó con EXECUTION SUCCESS y Quality Gate PASSED.
+Tarea CE: ab4a3293-0b1c-438b-820f-024093a5d8b9.
+Panel: http://127.0.0.1:9000/dashboard?id=Mesa-de-Ayuda-TIC
+
+GitHub Actions
+El workflow existente conserva las pruebas y la carga de cobertura. El job
+SonarQube descarga ese artefacto, adapta las rutas y espera el Quality Gate.
+Solo ejecuta el análisis en main, con SONAR_ENABLED=true y un runner Windows
+self-hosted de etiqueta sonar-lab. Falta un runner dedicado registrado y un
+secreto de análisis en GitHub. No se ejecutó este job en GitHub.
+
+n8n
+Se importó y publicó n8n-workflow.json en una instancia real local de n8n
+2.50.7 con Node.js 24, limitada a loopback y con una credencial de prueba.
+Se verificó HTTP 202 tras validar un evento de asignación, el rechazo de una
+petición sin credencial y de una transición inválida, y el registro de una
+ejecución originada por la creación de un ticket sintético de FastAPI.
+El flujo devuelve el contenido de la notificación y guarda la ejecución.
+No se configuró un canal externo ni se conectó el Render de producción.
+
+Azure DevOps
+El pipeline sigue publicado en la rama de implementación. No se recibió la
+URL de la organización ni el nombre del proyecto y no hubo ejecución remota.
+No se repitió la suite aprobada ni se modificaron main, Render o Neon.
+
+Artefacto de compilación en Azure Pipelines | 2026-12-05
+
+Se reorganizó azure-pipelines.yml en las etapas CI y Package. Se conservaron
+los disparadores, las dependencias, el contenedor PostgreSQL de pruebas, una
+sola ejecución de pytest, el control global de Helpdesk con --cov-fail-under=85
+y la publicación de JUnit y cobertura aun si fallan las pruebas.
+Package requiere CI satisfactoria. Copia por lista permitida los módulos de
+ejecución, las plantillas, el CSS y las dependencias de ejecución. ArchiveFiles@2
+crea helpdesk-tic.zip sin el directorio de preparación como raíz;
+PublishPipelineArtifact@1 publica el ZIP como helpdesk-tic.
+requirements-runtime.txt es el manifiesto de ejecución. requirements.txt lo
+incluye y agrega pytest y pytest-cov. El ZIP contiene el manifiesto de ejecución
+con el nombre requirements.txt. Excluye pruebas, cachés, .venv, bases SQLite,
+.env, reportes y las herramientas de aprovisionamiento de cuentas de demo.
+
+Validación local
+- Pytest con SQLite y PostgreSQL local temporal: 20 aprobadas, cobertura
+  global de Helpdesk 91,12 %, umbral de 85 % superado. Dos avisos de deprecación.
+- Se ejecutó el mismo script de preparación del YAML. El ZIP local tuvo
+  14 archivos. Tras extraerlo, Uvicorn inició con SQLite temporal; /health,
+  /login y /static/helpdesk.css respondieron HTTP 200.
+- Evidencia: evidencias/azure-artefacto-cobertura-local.png.
+- Instalación de requirements.txt validada con pip install --dry-run.
+
+Esta revisión del pipeline se validó localmente. No se realizó push, merge,
+ejecución en Azure DevOps ni despliegue. Para verificar la publicación remota,
+subir el commit de la rama de implementación, ejecutar el pipeline del proyecto
+DevOps-Quality-Lab para esa rama y abrir el artefacto helpdesk-tic en el resumen
+de la ejecución satisfactoria.
+
+Verificación previa a la publicación del artefacto | 2026-12-05
+La rama codex/helpdesk-devsecops apuntaba a ffc6266, sin cambios pendientes
+antes de este registro y un commit por delante de su seguimiento remoto.
+El único remoto configurado era origin en GitHub. Como no había un remoto
+de Azure Repos confirmado, se detuvo la publicación antes de hacer push.
+No se ejecutó el pipeline nuevo ni se comprobó el artefacto en Azure DevOps.
+No se generaron capturas remotas.
+
+Continuación del laboratorio con Azure Repos y n8n | 2026-12-05
+
+Se configuró azure como segundo remoto del repositorio Azure Repos
+JAGUARCODESECURITY/DevOps-Quality-Lab, conservando origin en GitHub.
+La comprobación Git no interactiva informó que no había autenticación
+reutilizable. Se abrió la autorización oficial de Git Credential Manager.
+Al registrar este punto no se había confirmado la publicación, una ejecución
+del pipeline con ffc6266 ni un artefacto remoto descargable.
+
+n8n responde HTTP 202 solo para un evento autenticado y válido. Una transición
+inválida devuelve HTTP 422 con invalid_ticket_event; el webhook rechaza la
+falta de credencial. FastAPI exige HTTPS para el destino en producción y
+rechaza URLs con credenciales incrustadas. Se aprobaron cuatro casos nuevos
+de la política de transporte. En n8n 2.50.7 se importó y publicó el flujo en
+loopback, se comprobaron las respuestas HTTP y se verificó en su base local
+una ejecución originada por un ticket sintético de FastAPI. No se configuró
+en Render un destino n8n porque no se confirmó una instancia HTTPS accesible.
+
+Se conserva el Quality Gate PASSED ya publicado para Mesa-de-Ayuda-TIC y el
+job de GitHub Actions que reutiliza cobertura y espera el resultado cuando
+está habilitado. El SonarQube local sigue privado. La ejecución remota de
+ese job exige un runner dedicado y un secreto de proyecto. Azure conserva
+el 85 % de cobertura como condición del empaquetado. No se modificaron
+main, datos o cuentas en Neon, ni se efectuaron nuevos despliegues.
+
+Publicación confirmada en Azure Repos
+Azure confirmó la rama codex/helpdesk-devsecops en d519e38, que incluye
+ffc6266 y el empaquetado. No se publicó main ni se forzó la actualización.
+El API REST de Pipelines devolvió HTTP 401 con el acceso de Git. El conector
+oficial de Azure DevOps identificó AadUserStateException: requiere abrir la
+organización en el navegador con la identidad autorizada para materializarla.
+No se verificaron ejecución, artefacto descargable ni capturas remotas.
+
+Entrega durable de eventos y validación de la rama | 2026-12-05
+El usuario confirmó una ejecución Azure satisfactoria de d519e38, con 91,58 %
+y los artefactos helpdesk-tic.zip y Code Coverage Report_2. Es el resultado
+informado por el operador para esa revisión, anterior a este cambio.
+
+Las altas, asignaciones y cambios de estado escriben su evento de n8n en la
+misma transacción del ticket. Se usa una tabla nueva, sin modificar las tablas
+existentes. El envío inmediato y el proceso de recuperación comparten una
+reserva temporal por evento; los errores reprograman el intento con espera
+creciente, y al reiniciar se recuperan los eventos pendientes. La entrega es
+al menos una vez: el ticket, evento y versión permiten identificar reenvíos.
+Solo se envían los campos mínimos, y se conserva HTTPS en producción.
+Pruebas locales con SQLite y PostgreSQL temporal: 25 aprobadas, 91,47 % de
+cobertura Helpdesk, umbral de 85 % superado. La prueba de recuperación
+confirmó que un error de red conserva el evento tras reiniciar y que una
+entrega exitosa ya no se reintenta.
+
+GitHub Actions conserva su suite y ahora exige 85 % de cobertura. La revisión
+automática rechazó registrar un runner persistente en este equipo por el
+acceso duradero que daría a los workflows del repositorio. No se registró un
+runner ni se reutilizó una credencial personal para SONAR_TOKEN. GitHub
+también devolvió HTTP 403 en la consulta de reglas de main en este repositorio
+privado. El último Quality Gate publicado sigue siendo el de la revisión
+anterior; no se atribuye al cambio de la cola.

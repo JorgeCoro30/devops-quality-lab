@@ -92,3 +92,20 @@ class TicketEvent(Base):
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
 
     author: Mapped[User] = relationship()
+
+
+DEMO_ACCOUNTS = {
+    "admin": ("Jorge Coro", Role.ADMIN),
+    "tecnico": ("Diego Ruiz", Role.TECH),
+    "solicitante": ("María López", Role.REQUESTER),
+}
+
+
+class NotificationDelivery(Base):
+    __tablename__ = "notification_deliveries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    payload: Mapped[str] = mapped_column(Text)
+    available_at: Mapped[int] = mapped_column(index=True)
+    attempts: Mapped[int] = mapped_column(default=0)
+    delivered: Mapped[bool] = mapped_column(default=False)

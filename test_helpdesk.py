@@ -141,7 +141,7 @@ def test_n8n_notification_after_creation(lab, monkeypatch):
         with Session(engine) as db:
             assert db.get(Ticket, json["ticket_id"]).status == "abierto"
         captured.append((url, json, headers, timeout))
-        return httpx.Response(202, request=httpx.Request("POST", url))
+        return httpx.Response(202, json={"event_id": "1:1:ticket.created"}, request=httpx.Request("POST", url))
 
     monkeypatch.setattr(notifications.httpx, "post", receive)
     assert login(client, "requester").status_code == 303
@@ -320,3 +320,71 @@ def test_data_persists_after_app_restart(backend, tmp_path, monkeypatch):
         assert response.status_code == 200
         assert "Problema de red" in response.text
         assert "Solicitud registrada." in response.text
+
+
+@pytest.mark.parametrize(("url", "environment", "allowed"), [
+    ("http://127.0.0.1:5678/webhook/helpdesk-ticket", "development", True),
+    ("http://127.0.0.1:5678/webhook/helpdesk-ticket", "production", False),
+    ("https://n8n.example.invalid/webhook/helpdesk-ticket", "production", True),
+    ("https://user@n8n.example.invalid/webhook/helpdesk-ticket", "production", False),
+])
+def test_n8n_webhook_transport_policy(monkeypatch, url, environment, allowed):
+    from unittest.mock import Mock
+
+    from helpdesk import notifications
+
+    monkeypatch.setenv("HELPDESK_ENV", environment)
+    monkeypatch.delenv("RENDER", raising=False)
+    monkeypatch.setenv("HELPDESK_N8N_WEBHOOK", url)
+    monkeypatch.setenv("HELPDESK_N8N_TOKEN", "test-only")
+    post = Mock()
+    monkeypatch.setattr(notifications.httpx, "post", post)
+
+    notifications.notify_ticket({"ticket_id": 1, "version": 1, "event": "ticket.created"})
+    assert post.called is allowed
+
+
+def test_n8n_retry_survives_restart(tmp_path, monkeypatch):
+    from httpx import ConnectError, Response
+    from sqlalchemy import select
+
+    from helpdesk.database import build_engine
+    from helpdesk.models import NotificationDelivery, Ticket
+    from helpdesk import notifications
+
+    db_url = f"sqlite:///{(tmp_path / 'retry.sqlite3').as_posix()}"
+    application = create_app(db_url)
+    monkeypatch.setenv("HELPDESK_N8N_WEBHOOK", "http://127.0.0.1:5678/webhook/helpdesk-ticket")
+    monkeypatch.setenv("HELPDESK_N8N_TOKEN", "fixture")
+    monkeypatch.setattr(notifications, "time", lambda: 100)
+    attempts = []
+
+    def post(url, **kwargs):
+        attempts.append(kwargs["json"])
+        if len(attempts) == 1:
+            raise ConnectError("temporary outage")
+        return Response(202, json={"event_id": "1:1:ticket.created"}, request=notifications.httpx.Request("POST", url))
+
+    monkeypatch.setattr(notifications.httpx, "post", post)
+    with TestClient(application, follow_redirects=False) as client:
+        with Session(application.state.engine) as db:
+            db.add(User(username="retry-user", name="Retry", role=Role.REQUESTER,
+                        password_hash=PASSWORDS.hash(PASSWORD)))
+            db.commit()
+        assert login(client, "retry-user").status_code == 303
+        assert client.post("/tickets", data=ticket_form(client)).status_code == 303
+        with Session(application.state.engine) as db:
+            assert db.scalar(select(Ticket.id)) is not None
+            delivery = db.scalar(select(NotificationDelivery))
+            assert not delivery.delivered and delivery.attempts == 1
+            assert delivery.available_at > 100
+
+    monkeypatch.setattr(notifications, "time", lambda: 120)
+    restarted = build_engine(db_url)
+    notifications.deliver_pending(restarted)
+    notifications.deliver_pending(restarted)
+    with Session(restarted) as db:
+        delivery = db.scalar(select(NotificationDelivery))
+        assert delivery.delivered and delivery.attempts == 2
+    restarted.dispose()
+    assert len(attempts) == 2 and attempts[0] == attempts[1]

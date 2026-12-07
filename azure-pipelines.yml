@@ -3,26 +3,129 @@ trigger:
     include:
       - main
       - feature/*
+      - codex/*
 
-pool:
-  vmImage: ubuntu-latest
+pr:
+  autoCancel: true
+  branches:
+    include:
+      - main
 
-steps:
-  - task: UsePythonVersion@0
-    inputs:
-      versionSpec: "3.12"
-  - script: |
-      python -m pip install -r requirements.txt
-    displayName: Instalar dependencias
-  - script: |
-      python -m pytest -v --cov=app --cov=helpdesk --cov-report=xml --cov-report=term-missing --junitxml=pytest-results.xml
-    displayName: Ejecutar pruebas
-  - task: PublishTestResults@2
-    condition: succeededOrFailed()
-    inputs:
-      testResultsFormat: JUnit
-      testResultsFiles: pytest-results.xml
-  - task: PublishCodeCoverageResults@2
-    condition: succeededOrFailed()
-    inputs:
-      summaryFileLocation: "$(System.DefaultWorkingDirectory)/coverage.xml"
+resources:
+  containers:
+    - container: postgres_test
+      image: postgres:17
+      ports:
+        - 5432
+      env:
+        POSTGRES_DB: helpdesk_test
+        POSTGRES_USER: helpdesk_test
+        POSTGRES_HOST_AUTH_METHOD: trust
+      options: --health-cmd "pg_isready -U helpdesk_test -d helpdesk_test" --health-interval 5s --health-timeout 3s --health-retries 10
+
+stages:
+  - stage: CI
+    displayName: Pruebas y cobertura
+    jobs:
+      - job: HelpdeskTests
+        pool:
+          vmImage: ubuntu-latest
+        services:
+          postgres: postgres_test
+        steps:
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: "3.12"
+
+          - script: python -m pip install --only-binary :all: --require-hashes -r requirements-ci.lock
+            displayName: Instalar dependencias
+
+          - script: python -m pytest -v --cov=helpdesk --cov-report=xml --cov-report=term-missing --cov-fail-under=85 --junitxml=pytest-results.xml
+            displayName: Ejecutar pruebas y comprobar cobertura mínima
+            env:
+              TEST_POSTGRES_URL: "postgresql://helpdesk_test@127.0.0.1:$(agent.services.postgres.ports.5432)/helpdesk_test?sslmode=disable"
+
+          - task: PublishTestResults@2
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: JUnit
+              testResultsFiles: pytest-results.xml
+              failTaskOnFailedTests: true
+              failTaskOnMissingResultsFile: true
+
+          - task: UseDotNet@2
+            condition: succeededOrFailed()
+            inputs:
+              packageType: sdk
+              version: "8.x"
+
+          - task: PublishCodeCoverageResults@2
+            condition: succeededOrFailed()
+            inputs:
+              summaryFileLocation: "$(System.DefaultWorkingDirectory)/coverage.xml"
+              pathToSources: "$(System.DefaultWorkingDirectory)"
+              failIfCoverageEmpty: true
+
+
+  - stage: Package
+    displayName: Empaquetar y publicar Mesa de Ayuda TIC
+    dependsOn: CI
+    condition: and(succeeded(), eq(dependencies.CI.result, 'Succeeded'))
+    jobs:
+      - job: HelpdeskArtifact
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: "3.12"
+
+          - script: |
+              python - <<'PYTHON'
+              import os
+              from pathlib import Path
+              from shutil import copyfile
+
+              source = Path(os.environ["BUILD_SOURCESDIRECTORY"])
+              package = Path(os.environ["BUILD_ARTIFACTSTAGINGDIRECTORY"]) / "helpdesk-source"
+              package.mkdir()
+              files = (
+                  "helpdesk/__init__.py",
+                  "helpdesk/database.py",
+                  "helpdesk/main.py",
+                  "helpdesk/models.py",
+                  "helpdesk/notifications.py",
+                  "helpdesk/security.py",
+                  "helpdesk/static/helpdesk.css",
+                  "helpdesk/templates/base.html",
+                  "helpdesk/templates/dashboard.html",
+                  "helpdesk/templates/detail.html",
+                  "helpdesk/templates/login.html",
+                  "helpdesk/templates/new.html",
+                  "helpdesk/templates/register.html",
+              )
+
+              for name in files:
+                  destination = package / name
+                  destination.parent.mkdir(parents=True, exist_ok=True)
+                  copyfile(source / name, destination)
+              copyfile(source / "requirements-runtime.txt", package / "requirements.txt")
+              PYTHON
+            displayName: Preparar archivos de ejecución
+
+          - task: ArchiveFiles@2
+            displayName: Generar helpdesk-tic.zip
+            inputs:
+              rootFolderOrFile: "$(Build.ArtifactStagingDirectory)/helpdesk-source"
+              includeRootFolder: false
+              archiveType: zip
+              archiveFile: "$(Build.ArtifactStagingDirectory)/helpdesk-tic.zip"
+              replaceExistingArchive: true
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publicar artefacto helpdesk-tic
+            condition: succeeded()
+            inputs:
+              targetPath: "$(Build.ArtifactStagingDirectory)/helpdesk-tic.zip"
+              artifact: helpdesk-tic
+              publishLocation: pipeline
